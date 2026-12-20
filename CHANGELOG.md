@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.1] - 2026-12-20
+
+セットアップ／アップデート時の Python 検出・GPU 世代別 PyTorch 導入・CUDA DLL 競合に関する不具合を修正し、VRAM 容量に応じた文字起こし `compute_type` 自動選択を追加したメンテナンスリリース。
+
+### Fixed
+- `setup_venv.bat`: `py -3.12` 未導入環境でエラー文言を誤検出する不具合を修正（探索順 `D:\Python312` → `py -3.12` → `3.11` → `3.10` → `python` に加え、`if exist` による実在検証を追加）
+- `setup_venv.bat`: Python バージョン（3.10〜3.12 / 64-bit）の検証と、非対応時の Python 3.12 (64-bit) 導入案内・URL 表示を追加
+- `setup_venv.bat` / `update.bat`: `--extra-index-url` による CPU 版 PyTorch 誤導入および Pascal 世代（GTX 1060 等の `sm_6x`）非対応問題を修正し、`nvidia-smi` の Compute Capability に応じた `--index-url` 排他指定（`6.x` → `cu124` / `7.0+` → `cu128` / GPU なし → CPU）の2段階導入へ変更
+- `setup_venv.bat` / `update.bat`: `torch` と `ctranslate2` の CUDA DLL バージョン不一致（`WinError 127`）を解消するため、不要な `nvidia-cublas-cu12` / `nvidia-cuda-runtime-cu12` 個別導入を廃止し、`torch\lib` の CUDA DLL 3点（`cublas64_12.dll` / `cublasLt64_12.dll` / `cudart64_12.dll`）のみをコピー統一・`nvblas64_12.dll` を削除する処理に変更
+
+### Changed
+- `app/transcriber.py`: `faster-whisper` の CUDA `compute_type` を自動判定化（VRAM 5.5GB 以上：`float16` → `bfloat16` → `float32` → `int8_float32` → `int8`、5.5GB 未満：`float16` → `bfloat16` → `int8_float32` → `int8` → `float32`）
+
+---
+
 ## [0.1.0] - 2026-11-26 (Development Preview / 初回公開版)
 
 ローカルGPU（NVIDIA CUDA）を活用した動画・音声からの声抽出、定常ノイズ除去、映像同期リアルタイム試聴、オンデマンド文字起こし、無劣化動画・24bit WAV 書き出し機能を備えた開発中プレビュー版を初回公開。

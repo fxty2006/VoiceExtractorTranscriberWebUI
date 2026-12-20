@@ -76,9 +76,25 @@ def _load_transcriber_engine(force_device: Optional[str] = None) -> Dict[str, An
 
     # 1. faster-whisper（ローカルモデル優先）
     try:
+        import ctranslate2  # type: ignore
         from faster_whisper import WhisperModel  # type: ignore
 
-        compute_type = "float16" if device == "cuda" else "int8"
+        if device == "cuda":
+            supported = ctranslate2.get_supported_compute_types("cuda")
+            vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+            order = (
+                ("float16", "bfloat16", "float32", "int8_float32", "int8")
+                if vram_gb >= 5.5
+                else ("float16", "bfloat16", "int8_float32", "int8", "float32")
+            )
+            for candidate in order:
+                if candidate in supported:
+                    compute_type = candidate
+                    break
+            else:
+                compute_type = "default"
+        else:
+            compute_type = "int8"
         if EXTERNAL_LOCAL_WHISPER_DIR.exists():
             model = WhisperModel(
                 str(EXTERNAL_LOCAL_WHISPER_DIR),

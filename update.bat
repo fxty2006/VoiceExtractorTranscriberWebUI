@@ -48,10 +48,22 @@ if exist ".venv\Scripts\python.exe" (
     set "HF_HOME=%~dp0.cache\huggingface"
     set "XDG_CACHE_HOME=%~dp0.cache"
 
-    ".venv\Scripts\python.exe" -m pip install --extra-index-url https://download.pytorch.org/whl/cu128 -r requirements.txt
+    ".venv\Scripts\python.exe" -c "import shutil, subprocess, sys; smi = shutil.which('nvidia-smi'); r = subprocess.run([smi, '--query-gpu=compute_cap,name', '--format=csv,noheader'], capture_output=True, text=True) if smi else None; lines = [x.strip() for x in (r.stdout if r and r.returncode == 0 else '').splitlines() if ',' in x]; caps = [int(x.split(',')[0].strip().split('.')[0]) for x in lines if x.split(',')[0].strip().split('.')[0].isdigit()]; names = ', '.join(x.split(',', 1)[1].strip() for x in lines) or 'No NVIDIA GPU'; code = (24 if min(caps) == 6 else (28 if min(caps) >= 7 else 0)) if caps else 0; label = 'cu124 (Pascal sm_6x)' if code == 24 else ('cu128' if code == 28 else 'cpu'); print(f'[INFO] GPU check: {names} -> PyTorch target: {label}'); sys.exit(code)"
+    set "GPU_EXIT=!ERRORLEVEL!"
+
+    if "!GPU_EXIT!"=="28" (
+        ".venv\Scripts\python.exe" -m pip install --index-url https://download.pytorch.org/whl/cu128 "torch>=2.6.0" "torchaudio>=2.6.0" torchvision
+    ) else if "!GPU_EXIT!"=="24" (
+        ".venv\Scripts\python.exe" -m pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0+cu124 torchaudio==2.6.0+cu124 torchvision==0.21.0+cu124
+    ) else (
+        ".venv\Scripts\python.exe" -m pip install "torch>=2.6.0" "torchaudio>=2.6.0" torchvision
+    )
+
+    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
     if errorlevel 1 (
         echo [WARNING] Package sync encountered an error. You may retry setup_venv.bat if needed.
     ) else (
+        ".venv\Scripts\python.exe" -c "import pathlib, shutil; sp = pathlib.Path(r'.venv\Lib\site-packages'); tlib = sp / 'torch' / 'lib'; ct2 = sp / 'ctranslate2'; (ct2 / 'nvblas64_12.dll').unlink(missing_ok=True) if ct2.exists() else None; copied = [str(shutil.copy2(tlib / n, ct2 / n)) for n in ('cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll') if (tlib / n).exists() and ct2.exists()]; print(f'[INFO] Synced {len(copied)} CUDA runtime DLL(s) from torch/lib to ctranslate2.')"
         call :CheckStaticFfmpeg
     )
 ) else (

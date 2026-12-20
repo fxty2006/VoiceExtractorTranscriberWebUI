@@ -1,6 +1,6 @@
 # 🎙️ Voice Extractor & Transcriber WebUI
 
-[![Version](https://img.shields.io/badge/Version-v0.1.0_(Dev)-blue.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.1.1_(Dev)-blue.svg)](./CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%20--%203.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![CUDA](https://img.shields.io/badge/GPU-NVIDIA%20CUDA-76B900.svg?logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-zone)
@@ -11,7 +11,7 @@
 [Irodori-TTS](https://github.com/fxty2006/Irodori-TTS-Enhanced-Plus) の参照音声話者ファイル（`.speaker.safetensors`）を作成する際の補助ツール（動画・音声素材からのクリーンな声抽出およびテキスト文字起こし）として、完全ローカル環境（API 課金なし・独立仮想環境 `.venv`）で動作するよう開発しています。
 
 > [!NOTE]
-> 本ツールは **現在開発中（`v0.1.0` Development Preview）** です。仕様や画面構成は今後のアップデートで変更される場合があります。変更履歴は [CHANGELOG.md](./CHANGELOG.md) をご覧ください。
+> 本ツールは **現在開発中（`v0.1.1` Development Preview）** です。仕様や画面構成は今後のアップデートで変更される場合があります。変更履歴は [CHANGELOG.md](./CHANGELOG.md) をご覧ください。
 
 ---
 
@@ -152,7 +152,7 @@ git pull
 - **採用理由**：`large-v3` 並みの高い日本語認識精度を維持しつつ、デコーダ層を軽量化して推論速度を大幅に引き上げたモデルであり、`faster-whisper`（`float16`）実行時の VRAM 消費も **約 2GB 〜 3GB 程度** とコンパクトなため採用しています。分離モデルと合わせても **VRAM 8GB / 16GB 環境でそのまま動作します**。
 - **現状仕様と自動フォールバック**：
   - 初回の文字起こし実行時に、`models/faster-whisper/`（またはフォールバック時は `models/whisper/`）へ自動ダウンロードされます。
-  - 現在の `v0.1.0` ではモデル固定（`small` / `medium` 等の軽量モデルを UI から切り替える機能は未実装）ですが、万一 GPU の VRAM 不足等で実行時エラーが発生した際は、**自動的に CPU（`int8` 軽量推論）へフォールバックして処理を完走する安全機構** が組み込まれています。
+  - 現在の `v0.1.1` ではモデル固定（`small` / `medium` 等の軽量モデルを UI から切り替える機能は未実装）ですが、万一 GPU の VRAM 不足等で実行時エラーが発生した際は、**自動的に CPU（`int8` 軽量推論）へフォールバックして処理を完走する安全機構** が組み込まれています。
 
 ---
 
@@ -205,7 +205,7 @@ git pull
 
 ```text
 VoiceExtractorTranscriberWebUI/
-├── server.py                   # FastAPI / uvicorn 起動エントリーポイント (v0.1.0)
+├── server.py                   # FastAPI / uvicorn 起動エントリーポイント (v0.1.1)
 ├── setup_venv.bat              # 専用仮想環境 (.venv) 構築・モデル/FFmpeg取得バッチ
 ├── run_webui.bat               # 環境変数隔離・ワンクリック起動バッチ
 ├── update.bat                  # ワンクリック更新 (git pull + .venv 依存同期) バッチ
@@ -242,5 +242,5 @@ VoiceExtractorTranscriberWebUI/
 
 ## 📌 バージョン情報・改変履歴
 
-- **現在のバージョン**: **`v0.1.0`**（開発中プレビュー / 2026-11-26）
+- **現在のバージョン**: **`v0.1.1`**（開発中プレビュー / 2026-12-20）
 - 詳細な変更内容は **[CHANGELOG.md](./CHANGELOG.md)** を参照してください。

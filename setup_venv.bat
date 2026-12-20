@@ -9,26 +9,48 @@ echo ===================================================
 set "PYTHON_BIN="
 if exist "D:\Python312\python.exe" (
     set "PYTHON_BIN=D:\Python312\python.exe"
-) else (
+)
+if not defined PYTHON_BIN (
     for /f "delims=" %%i in ('py -3.12 -c "import sys; print(sys.executable)" 2^>nul') do (
-        if not defined PYTHON_BIN set "PYTHON_BIN=%%i"
+        if not defined PYTHON_BIN if exist "%%i" set "PYTHON_BIN=%%i"
     )
 )
-
+if not defined PYTHON_BIN (
+    for /f "delims=" %%i in ('py -3.11 -c "import sys; print(sys.executable)" 2^>nul') do (
+        if not defined PYTHON_BIN if exist "%%i" set "PYTHON_BIN=%%i"
+    )
+)
+if not defined PYTHON_BIN (
+    for /f "delims=" %%i in ('py -3.10 -c "import sys; print(sys.executable)" 2^>nul') do (
+        if not defined PYTHON_BIN if exist "%%i" set "PYTHON_BIN=%%i"
+    )
+)
 if not defined PYTHON_BIN (
     for /f "delims=" %%i in ('python -c "import sys; print(sys.executable)" 2^>nul') do (
-        if not defined PYTHON_BIN set "PYTHON_BIN=%%i"
+        if not defined PYTHON_BIN if exist "%%i" set "PYTHON_BIN=%%i"
     )
 )
 
 if not defined PYTHON_BIN (
-    echo [ERROR] Python 3.12 ^(or compatible Python 3^) was not found.
-    echo         Please install Python 3.10 - 3.12 and add it to PATH ^(or D:\Python312\python.exe^).
+    echo [ERROR] Compatible Python ^(3.10 - 3.12, 64-bit^) was not found.
+    echo         Recommended: Please install Python 3.12 ^(64-bit^) from:
+    echo           https://www.python.org/downloads/
+    echo         Note: Check "Add python.exe to PATH" during installation.
     pause
     exit /b 1
 )
 
 echo [INFO] Using Python: %PYTHON_BIN%
+"%PYTHON_BIN%" -c "import sys, struct; v = sys.version_info[:2]; b = struct.calcsize('P') * 8; print(f'[INFO] Detected Python {sys.version.split()[0]} ({b}-bit)'); raise SystemExit(0 if ((3, 10) <= v <= (3, 12) and b == 64) else 1)"
+if errorlevel 1 (
+    echo [ERROR] Unsupported Python version or architecture: "%PYTHON_BIN%"
+    echo         This tool requires Python 3.10 - 3.12 ^(64-bit^).
+    echo         ^(Python 3.9 or older, Python 3.13 or newer, and 32-bit Python are not supported.^)
+    echo         Recommended: Please install Python 3.12 ^(64-bit^) from:
+    echo           https://www.python.org/downloads/
+    pause
+    exit /b 1
+)
 
 if not exist ".cache\pip" mkdir ".cache\pip"
 if not exist ".cache\temp" mkdir ".cache\temp"
@@ -60,16 +82,34 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 echo.
-echo [INFO] Installing dependencies from requirements.txt ...
+echo [INFO] Upgrading pip and detecting GPU architecture ...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
-".venv\Scripts\python.exe" -m pip install --extra-index-url https://download.pytorch.org/whl/cu128 -r requirements.txt
+".venv\Scripts\python.exe" -c "import shutil, subprocess, sys; smi = shutil.which('nvidia-smi'); r = subprocess.run([smi, '--query-gpu=compute_cap,name', '--format=csv,noheader'], capture_output=True, text=True) if smi else None; lines = [x.strip() for x in (r.stdout if r and r.returncode == 0 else '').splitlines() if ',' in x]; caps = [int(x.split(',')[0].strip().split('.')[0]) for x in lines if x.split(',')[0].strip().split('.')[0].isdigit()]; names = ', '.join(x.split(',', 1)[1].strip() for x in lines) or 'No NVIDIA GPU'; code = (24 if min(caps) == 6 else (28 if min(caps) >= 7 else 0)) if caps else 0; label = 'cu124 (Pascal sm_6x)' if code == 24 else ('cu128' if code == 28 else 'cpu'); print(f'[INFO] GPU check: {names} -> PyTorch target: {label}'); sys.exit(code)"
+set "GPU_EXIT=%ERRORLEVEL%"
+
+if "%GPU_EXIT%"=="28" (
+    ".venv\Scripts\python.exe" -m pip install --index-url https://download.pytorch.org/whl/cu128 "torch>=2.6.0" "torchaudio>=2.6.0" torchvision
+) else if "%GPU_EXIT%"=="24" (
+    ".venv\Scripts\python.exe" -m pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0+cu124 torchaudio==2.6.0+cu124 torchvision==0.21.0+cu124
+) else (
+    ".venv\Scripts\python.exe" -m pip install "torch>=2.6.0" "torchaudio>=2.6.0" torchvision
+)
+if errorlevel 1 (
+    echo [ERROR] Failed to install PyTorch packages.
+    pause
+    exit /b 1
+)
+
+echo.
+echo [INFO] Installing remaining dependencies from requirements.txt ...
+".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 (
     echo [ERROR] Failed to install packages from requirements.txt.
     pause
     exit /b 1
 )
-".venv\Scripts\python.exe" -m pip install nvidia-cublas-cu12 nvidia-cuda-runtime-cu12
-".venv\Scripts\python.exe" -c "import pathlib, shutil; sp = pathlib.Path(r'.venv\Lib\site-packages'); ct2 = sp / 'ctranslate2'; [shutil.copy2(dll, ct2 / dll.name) for sub in ('nvidia/cublas/bin', 'nvidia/cuda_runtime/bin') if (sp / sub).exists() and ct2.exists() for dll in (sp / sub).glob('*.dll')]"
+
+".venv\Scripts\python.exe" -c "import pathlib, shutil; sp = pathlib.Path(r'.venv\Lib\site-packages'); tlib = sp / 'torch' / 'lib'; ct2 = sp / 'ctranslate2'; (ct2 / 'nvblas64_12.dll').unlink(missing_ok=True) if ct2.exists() else None; copied = [str(shutil.copy2(tlib / n, ct2 / n)) for n in ('cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll') if (tlib / n).exists() and ct2.exists()]; print(f'[INFO] Synced {len(copied)} CUDA runtime DLL(s) from torch/lib to ctranslate2.')"
 
 echo.
 call :EnsureFfmpeg
