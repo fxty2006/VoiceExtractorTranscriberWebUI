@@ -9,11 +9,12 @@ __pycache__/
 venv/
 env/
 
-# Dドライブ集約キャッシュ・AIモデル重み・一時ファイル・出力ファイル（大容量のためGit除外）
+# Dドライブ集約キャッシュ・AIモデル重み・一時ファイル・出力ファイル・プロジェクト履歴（Git除外）
 .cache/
 models/
 temp_preview/
 outputs/
+projects/
 
 # ユーザー個別設定・旧サンプル（初期値は app/config_manager.py で一元管理）
 config.json

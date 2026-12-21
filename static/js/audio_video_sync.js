@@ -12,7 +12,11 @@
   let graphInitialized = false;
 
   let activeMode = null; // null | "A" | "B" | "MIX"
+  let lastActiveMode = "MIX";
   let rafId = null;
+  let fsIdleTimer = null;
+  let fsHoveringControls = false;
+  const FS_IDLE_DELAY_MS = 2500;
 
   let peaksA = [];
   let peaksB = [];
@@ -23,11 +27,14 @@
   let soloA = false;
   let soloB = false;
   let onMixerChangeCb = null;
+  let lastTimeSec = 0;
 
   function els() {
     return {
       origAudio: document.getElementById("origAudioEl"),
+      origRestartBtn: document.getElementById("origRestartBtn"),
       origPlayBtn: document.getElementById("origPlayBtn"),
+      origStopBtn: document.getElementById("origStopBtn"),
       origFill: document.getElementById("origProgressFill"),
       origTrack: document.getElementById("origProgressTrack"),
       origTime: document.getElementById("origTimeText"),
@@ -36,12 +43,29 @@
       videoStage: document.getElementById("videoStage"),
       videoTimeHud: document.getElementById("videoTimeHud"),
       syncTrackLabel: document.getElementById("syncTrackLabel"),
+      videoSubtitleOverlay: document.getElementById("videoSubtitleOverlay"),
+      audioSubtitleBand: document.getElementById("audioSubtitleBand"),
+      btnVideoFullscreen: document.getElementById("btnVideoFullscreen"),
+      btnExitFullscreen: document.getElementById("btnExitFullscreen"),
+      videoFsControls: document.getElementById("videoFsControls"),
+      fsRestartBtn: document.getElementById("fsRestartBtn"),
+      fsPlayBtn: document.getElementById("fsPlayBtn"),
+      fsStopBtn: document.getElementById("fsStopBtn"),
+      fsProgressTrack: document.getElementById("fsProgressTrack"),
+      fsProgressFill: document.getElementById("fsProgressFill"),
+      fsTimeText: document.getElementById("fsTimeText"),
 
       audioA: document.getElementById("trackAAudioEl"),
       audioB: document.getElementById("trackBAudioEl"),
+      restartBtnA: document.getElementById("restartBtnA"),
+      restartBtnB: document.getElementById("restartBtnB"),
+      restartBtnMix: document.getElementById("restartBtnMix"),
       playBtnA: document.getElementById("playBtnA"),
       playBtnB: document.getElementById("playBtnB"),
       playBtnMix: document.getElementById("playBtnMix"),
+      stopBtnA: document.getElementById("stopBtnA"),
+      stopBtnB: document.getElementById("stopBtnB"),
+      stopBtnMix: document.getElementById("stopBtnMix"),
 
       progTrackA: document.getElementById("progTrackA"),
       progTrackB: document.getElementById("progTrackB"),
@@ -220,30 +244,156 @@
     drawSingleWaveform(canvasB, peaksB, "--track-b", progressRatio);
   }
 
+  function findSegmentText(segments, sec) {
+    if (!Array.isArray(segments) || segments.length === 0) return "";
+    const t = Number(sec) || 0;
+    const hits = [];
+    for (const seg of segments) {
+      const st = Number(seg?.start);
+      const ed = Number(seg?.end);
+      if (Number.isFinite(st) && Number.isFinite(ed) && t >= st && t <= ed) {
+        const txt = String(seg?.text ?? "").trim();
+        if (txt) hits.push(txt);
+      }
+    }
+    return hits.join("\n");
+  }
+
+  function renderSubtitleContent(targetEl, mode, origTxt, jaTxt) {
+    if (!targetEl) return;
+    targetEl.textContent = "";
+
+    let hasContent = false;
+    if (mode === "orig" && origTxt) {
+      const div = document.createElement("div");
+      div.className = "subtitle-line-ja";
+      div.textContent = origTxt;
+      targetEl.appendChild(div);
+      hasContent = true;
+    } else if (mode === "ja" && jaTxt) {
+      const div = document.createElement("div");
+      div.className = "subtitle-line-ja";
+      div.textContent = jaTxt;
+      targetEl.appendChild(div);
+      hasContent = true;
+    } else if (mode === "both" && (origTxt || jaTxt)) {
+      if (origTxt) {
+        const d1 = document.createElement("div");
+        d1.className = "subtitle-line-orig";
+        d1.textContent = origTxt;
+        targetEl.appendChild(d1);
+      }
+      if (jaTxt) {
+        const d2 = document.createElement("div");
+        d2.className = "subtitle-line-ja";
+        d2.textContent = jaTxt;
+        targetEl.appendChild(d2);
+      }
+      hasContent = true;
+    }
+    targetEl.classList.toggle("visible", hasContent);
+  }
+
+  function updateSubtitleDisplay(currentSec) {
+    const { videoSubtitleOverlay, audioSubtitleBand } = els();
+    const st = global.AppState && global.AppState.state ? global.AppState.state : null;
+    if (!st) return;
+
+    const mode = st.subtitlePreviewMode || "off";
+    if (mode === "off") {
+      if (videoSubtitleOverlay) {
+        videoSubtitleOverlay.textContent = "";
+        videoSubtitleOverlay.classList.remove("visible");
+      }
+      if (audioSubtitleBand) {
+        audioSubtitleBand.textContent = "";
+        audioSubtitleBand.classList.remove("visible");
+      }
+      return;
+    }
+
+    const origTxt = findSegmentText(st.segments, currentSec);
+    const jaTxt = findSegmentText(st.translatedSegments, currentSec);
+
+    if (st.hasVideo) {
+      renderSubtitleContent(videoSubtitleOverlay, mode, origTxt, jaTxt);
+      if (audioSubtitleBand) {
+        audioSubtitleBand.textContent = "";
+        audioSubtitleBand.classList.remove("visible");
+      }
+    } else {
+      if (videoSubtitleOverlay) {
+        videoSubtitleOverlay.textContent = "";
+        videoSubtitleOverlay.classList.remove("visible");
+      }
+      renderSubtitleContent(audioSubtitleBand, mode, origTxt, jaTxt);
+    }
+  }
+
+  function refreshSubtitle() {
+    updateSubtitleDisplay(lastTimeSec);
+  }
+
   function updateTimeDisplays(currentSec) {
-    const { progA, progB, progMix, timeA, timeB, timeMix, videoTimeHud } = els();
+    lastTimeSec = Math.max(0, Number(currentSec) || 0);
+    const { progA, progB, progMix, fsProgressFill, timeA, timeB, timeMix, fsTimeText, videoTimeHud } = els();
     const dur = totalDuration > 0 ? totalDuration : 0;
-    const pct = dur > 0 ? Math.min(100, Math.max(0, (currentSec / dur) * 100)) : 0;
+    const pct = dur > 0 ? Math.min(100, Math.max(0, (lastTimeSec / dur) * 100)) : 0;
     const fmt = global.AppState.formatDuration;
-    const str = `${fmt(currentSec)} / ${fmt(dur)}`;
+    const str = `${fmt(lastTimeSec)} / ${fmt(dur)}`;
 
     if (progA) progA.style.width = `${pct}%`;
     if (progB) progB.style.width = `${pct}%`;
     if (progMix) progMix.style.width = `${pct}%`;
+    if (fsProgressFill) fsProgressFill.style.width = `${pct}%`;
     if (timeA) timeA.textContent = str;
     if (timeB) timeB.textContent = str;
     if (timeMix) timeMix.textContent = str;
+    if (fsTimeText) fsTimeText.textContent = str;
     if (videoTimeHud) videoTimeHud.textContent = str;
 
-    redrawWaveforms(dur > 0 ? currentSec / dur : 0);
+    redrawWaveforms(dur > 0 ? lastTimeSec / dur : 0);
+    updateSubtitleDisplay(lastTimeSec);
   }
 
-  function stopOriginalPlayer() {
-    const { origAudio, origPlayBtn } = els();
-    if (origAudio && !origAudio.paused) {
-      origAudio.pause();
+  function stopOriginalPlayer(resetTime = false) {
+    const { origAudio, origPlayBtn, origFill, origTime } = els();
+    if (origAudio) {
+      if (!origAudio.paused) origAudio.pause();
+      if (resetTime) {
+        try {
+          origAudio.currentTime = 0;
+        } catch (_) {}
+      }
     }
     if (origPlayBtn) origPlayBtn.textContent = "▶";
+    if (resetTime) {
+      if (origFill) origFill.style.width = "0%";
+      if (origTime) {
+        const dur = (origAudio && origAudio.duration) || totalDuration || 0;
+        origTime.textContent = `00:00 / ${global.AppState.formatDuration(dur)}`;
+      }
+    }
+  }
+
+  function restartOriginalPlayer() {
+    const { origAudio, origPlayBtn, origFill, origTime } = els();
+    if (!origAudio || !origAudio.getAttribute("src")) return;
+    const wasPlaying = !origAudio.paused;
+    try {
+      origAudio.currentTime = 0;
+    } catch (_) {}
+    if (origFill) origFill.style.width = "0%";
+    if (origTime) {
+      const dur = origAudio.duration || totalDuration || 0;
+      origTime.textContent = `00:00 / ${global.AppState.formatDuration(dur)}`;
+    }
+    if (wasPlaying) {
+      stopSyncedPlay(false);
+      origAudio.play().then(() => {
+        if (origPlayBtn) origPlayBtn.textContent = "⏸";
+      }).catch(() => {});
+    }
   }
 
   function stopSyncedPlay(resetTime = false) {
@@ -251,7 +401,7 @@
       cancelAnimationFrame(rafId);
       rafId = null;
     }
-    const { audioA, audioB, video, playBtnA, playBtnB, playBtnMix, videoStage, syncTrackLabel } = els();
+    const { audioA, audioB, video, playBtnA, playBtnB, playBtnMix, fsPlayBtn, videoStage, syncTrackLabel } = els();
     if (audioA) {
       audioA.pause();
       if (resetTime) audioA.currentTime = 0;
@@ -268,6 +418,7 @@
     if (playBtnA) playBtnA.textContent = "▶";
     if (playBtnB) playBtnB.textContent = "▶";
     if (playBtnMix) playBtnMix.textContent = "▶";
+    if (fsPlayBtn) fsPlayBtn.textContent = "▶";
     if (videoStage) videoStage.classList.remove("playing");
     if (syncTrackLabel && global.AppState.state.hasVideo) {
       syncTrackLabel.textContent = global.AppState.state.separated
@@ -277,6 +428,7 @@
     if (resetTime) {
       updateTimeDisplays(0);
     }
+    resetFsIdleUi();
   }
 
   function syncTick() {
@@ -313,7 +465,7 @@
       return;
     }
 
-    const { audioA, audioB, video, playBtnA, playBtnB, playBtnMix, videoStage, syncTrackLabel } = els();
+    const { audioA, audioB, video, playBtnA, playBtnB, playBtnMix, fsPlayBtn, videoStage, syncTrackLabel } = els();
     if (!audioA || !audioB || !audioA.getAttribute("src")) return;
 
     const wasSame = activeMode === mode && !audioA.paused;
@@ -327,6 +479,7 @@
 
     ensureAudioGraph();
     activeMode = mode;
+    lastActiveMode = mode;
     applyLiveGains();
 
     const resumeAt = totalDuration > 0 && savedTime >= totalDuration - 0.05 ? 0 : savedTime;
@@ -347,6 +500,7 @@
     if (mode === "A" && playBtnA) playBtnA.textContent = "⏸";
     if (mode === "B" && playBtnB) playBtnB.textContent = "⏸";
     if (mode === "MIX" && playBtnMix) playBtnMix.textContent = "⏸";
+    if (fsPlayBtn) fsPlayBtn.textContent = "⏸";
     if (videoStage) videoStage.classList.add("playing");
     if (syncTrackLabel && global.AppState.state.hasVideo) {
       syncTrackLabel.textContent = `🔗 同期再生中: ${labelMap[mode]}`;
@@ -359,9 +513,32 @@
       }
       await Promise.all(promises);
       rafId = requestAnimationFrame(syncTick);
+      scheduleFsIdleUi();
     } catch (err) {
       stopSyncedPlay(false);
       global.AppState.showToast(`再生を開始できませんでした: ${err.message}`, true);
+    }
+  }
+
+  async function restartSyncedPlay(mode) {
+    if (!global.AppState.state.separated) return;
+    const { audioA, audioB, video } = els();
+    if (!audioA || !audioB) return;
+
+    const wasPlaying = activeMode !== null && !audioA.paused;
+    const targetMode = wasPlaying ? activeMode : mode;
+    try {
+      audioA.currentTime = 0;
+      audioB.currentTime = 0;
+      if (video && global.AppState.state.hasVideo && video.getAttribute("src")) {
+        video.currentTime = 0;
+      }
+    } catch (_) {}
+    updateTimeDisplays(0);
+
+    if (wasPlaying && targetMode) {
+      stopSyncedPlay(true);
+      await toggleSyncedPlay(targetMode);
     }
   }
 
@@ -432,17 +609,87 @@
     updateTimeDisplays(0);
   }
 
+  async function toggleVideoFullscreen() {
+    const { videoStage } = els();
+    if (!videoStage) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (videoStage.requestFullscreen) {
+        await videoStage.requestFullscreen();
+      } else {
+        global.AppState.showToast("このブラウザは全画面表示に対応していません。", true);
+      }
+    } catch (err) {
+      global.AppState.showToast(`全画面表示エラー: ${err.message}`, true);
+    }
+  }
+
+  function resetFsIdleUi() {
+    clearTimeout(fsIdleTimer);
+    fsIdleTimer = null;
+    const { videoStage } = els();
+    if (videoStage) videoStage.classList.remove("fs-idle");
+  }
+
+  function scheduleFsIdleUi() {
+    resetFsIdleUi();
+    const { videoStage, audioA } = els();
+    if (!videoStage || document.fullscreenElement !== videoStage) return;
+    const isPlaying = activeMode !== null && audioA && !audioA.paused;
+    if (!isPlaying || fsHoveringControls) return;
+    fsIdleTimer = setTimeout(() => {
+      const stg = els().videoStage;
+      const a = els().audioA;
+      const stillPlaying = activeMode !== null && a && !a.paused;
+      if (stg && document.fullscreenElement === stg && stillPlaying && !fsHoveringControls) {
+        stg.classList.add("fs-idle");
+      }
+    }, FS_IDLE_DELAY_MS);
+  }
+
+  function syncFullscreenButtonState() {
+    const { btnVideoFullscreen, videoStage } = els();
+    const isFs = Boolean(videoStage && document.fullscreenElement === videoStage);
+    if (btnVideoFullscreen) {
+      btnVideoFullscreen.textContent = isFs ? "✕ 解除" : "⛶ 全画面";
+      btnVideoFullscreen.title = isFs ? "全画面を解除 (Esc)" : "プレビュー映像を字幕ごと全画面表示";
+    }
+    if (isFs) {
+      scheduleFsIdleUi();
+    } else {
+      fsHoveringControls = false;
+      resetFsIdleUi();
+    }
+  }
+
   function bindEvents() {
     const {
       origAudio,
+      origRestartBtn,
       origPlayBtn,
+      origStopBtn,
       origFill,
       origTrack,
       origTime,
       audioA,
+      restartBtnA,
+      restartBtnB,
+      restartBtnMix,
       playBtnA,
       playBtnB,
       playBtnMix,
+      stopBtnA,
+      stopBtnB,
+      stopBtnMix,
+      btnVideoFullscreen,
+      btnExitFullscreen,
+      videoStage,
+      videoFsControls,
+      fsRestartBtn,
+      fsPlayBtn,
+      fsStopBtn,
+      fsProgressTrack,
       progTrackA,
       progTrackB,
       progTrackMix,
@@ -498,15 +745,53 @@
       });
     }
 
+    if (origRestartBtn) origRestartBtn.addEventListener("click", restartOriginalPlayer);
+    if (origStopBtn) origStopBtn.addEventListener("click", () => stopOriginalPlayer(true));
+
     if (audioA) {
       audioA.addEventListener("ended", () => stopSyncedPlay(true));
     }
+
+    if (restartBtnA) restartBtnA.addEventListener("click", () => restartSyncedPlay("A"));
+    if (restartBtnB) restartBtnB.addEventListener("click", () => restartSyncedPlay("B"));
+    if (restartBtnMix) restartBtnMix.addEventListener("click", () => restartSyncedPlay("MIX"));
 
     if (playBtnA) playBtnA.addEventListener("click", () => toggleSyncedPlay("A"));
     if (playBtnB) playBtnB.addEventListener("click", () => toggleSyncedPlay("B"));
     if (playBtnMix) playBtnMix.addEventListener("click", () => toggleSyncedPlay("MIX"));
 
-    [progTrackA, progTrackB, progTrackMix, canvasA, canvasB].forEach((el) => {
+    if (stopBtnA) stopBtnA.addEventListener("click", () => stopSyncedPlay(true));
+    if (stopBtnB) stopBtnB.addEventListener("click", () => stopSyncedPlay(true));
+    if (stopBtnMix) stopBtnMix.addEventListener("click", () => stopSyncedPlay(true));
+
+    if (btnVideoFullscreen) btnVideoFullscreen.addEventListener("click", toggleVideoFullscreen);
+    if (btnExitFullscreen) btnExitFullscreen.addEventListener("click", toggleVideoFullscreen);
+    document.addEventListener("fullscreenchange", syncFullscreenButtonState);
+    if (videoStage) {
+      ["mousemove", "mousedown", "touchstart"].forEach((ev) => {
+        videoStage.addEventListener(ev, scheduleFsIdleUi, { passive: true });
+      });
+    }
+    document.addEventListener("keydown", () => {
+      if (document.fullscreenElement) scheduleFsIdleUi();
+    });
+    [videoFsControls, btnExitFullscreen].forEach((el) => {
+      if (!el) return;
+      el.addEventListener("mouseenter", () => {
+        fsHoveringControls = true;
+        resetFsIdleUi();
+      });
+      el.addEventListener("mouseleave", () => {
+        fsHoveringControls = false;
+        scheduleFsIdleUi();
+      });
+    });
+
+    if (fsRestartBtn) fsRestartBtn.addEventListener("click", () => restartSyncedPlay(lastActiveMode || "MIX"));
+    if (fsPlayBtn) fsPlayBtn.addEventListener("click", () => toggleSyncedPlay(activeMode || lastActiveMode || "MIX"));
+    if (fsStopBtn) fsStopBtn.addEventListener("click", () => stopSyncedPlay(true));
+
+    [progTrackA, progTrackB, progTrackMix, fsProgressTrack, canvasA, canvasB].forEach((el) => {
       if (!el) return;
       el.addEventListener("click", (e) => {
         const rect = el.getBoundingClientRect();
@@ -613,5 +898,6 @@
     setMuteStates,
     setOnMixerChange,
     redrawWaveforms,
+    refreshSubtitle,
   };
 })(window);

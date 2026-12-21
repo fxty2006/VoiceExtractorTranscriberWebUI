@@ -1,0 +1,24 @@
+{
+  "translator": [
+    {
+      "id": "nllb-200-600m",
+      "name": "NLLB-200-distilled-600M（CT2 INT8・デフォルト定番）",
+      "engine": "ctranslate2",
+      "repo_id": "JustFrederik/nllb-200-distilled-600M-ct2-int8",
+      "filename": null,
+      "approx_size_gb": 0.60,
+      "min_vram_gb": 2.0,
+      "description": "約200言語対応・安全フィルタ拒否ゼロ・軽量高速。既存 ctranslate2 のみで動作（Phase 4 連携）。"
+    },
+    {
+      "id": "qwen2.5-3b-instruct-q4_k_m",
+      "name": "Qwen2.5-3B-Instruct Q4_K_M（GGUF・6GB 向け参考）",
+      "engine": "gguf",
+      "repo_id": "Qwen/Qwen2.5-3B-Instruct-GGUF",
+      "filename": "qwen2.5-3b-instruct-q4_k_m.gguf",
+      "approx_size_gb": 1.96,
+      "min_vram_gb": 4.0,
+      "description": "自然な口語訳向けの小型 GGUF（利用時は任意依存 llama-cpp-python が必要）。"
+    }
+  ]
+}

@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.0] - 2026-12-21
+
+完全ローカル日本語翻訳（NLLB-200 / 任意 GGUF＋折りたたみ詳細設定）、3層モデル管理＆無料 Hugging Face 検索（自動 DL 禁止）、タイムスタンプ編集・字幕オーバーレイ＆全画面プレビュー、プロジェクト保存・再開（軽量 JSON＋Temp 保護／履歴削除時同時削除）、および掛け声・吐息の非言語音補完オプション（ハイブリッド方式）を追加した機能拡張リリース。
+
+### Added
+- **操作性・タイムスタンプ微調整・全画面字幕プレビュー（Phase 2）**
+  - 全4プレイヤー（元ファイル・トラックA・トラックB・リアルタイムブレンド試聴）を `[⏮] [▶/⏸] [⏹]` の 3 ボタン構成へ統一
+  - テキスト欄での `[MM:SS.xx --> MM:SS.xx]` 直接編集および全体タイミング一括補正バー（`-0.5s` / `-0.1s` / `0.0s リセット` / `+0.1s` / `+0.5s`、0秒未満クランプ）
+  - 同期映像モニター上の字幕オーバーレイ（`OFF` / `日本語訳` / `原文` / `2段`）および音声のみモード向け字幕帯
+  - 字幕ごと全画面表示ボタン（下部ミニ操作バー付き・再生中無操作 2.5 秒で操作 UI とカーソルを自動フェードアウト）
+- **統一モデル管理基盤・無料 Hugging Face Hub 検索（Phase 3）**
+  - 外部 JSON カタログ（`app/asr_models.json` / `app/translator_models.json`）、無料 Hugging Face Hub 検索、およびローカル手動配置スキャンの 3 層管理（`app/model_registry.py`、`static/js/model_manager.js`）
+  - 勝手なダウンロード禁止（`local_files_only=True`・確認ダイアログ `confirmed=True` 必須）、補助ファイル（`mmproj` / `imatrix` / `lora` / `adapter` 等）・分割パート・極小 GGUF の 2 段構えガード、非対応／破損モデルのグレーアウト保護
+  - GPU VRAM 自動診断バナー、`faster-whisper` モデル選択、`🧹 メモリ解放` ボタン（`/api/models/unload`）
+- **完全ローカル日本語翻訳 ＆ GGUF 詳細設定（Phase 4）**
+  - `app/translator.py`（`NLLB-200-distilled-600M` CT2 INT8 および任意 `.gguf` ローカル LLM、`create_chat_completion()` 適用・出力整形・VRAM 自動スワップ／常駐・OOM CPU フォールバック）
+  - Step 4 日本語翻訳ボタン、目立つ自動翻訳チェック（初期値 OFF）、日本語訳編集欄、Step 5 の `_transcript_ja.txt` / `_subtitles_ja.srt` / `_subtitles_bilingual.srt` 出力対応
+  - GGUF 翻訳の折りたたみ詳細設定 UI（システムプロンプト・`temperature`・`repeat_penalty`・`max_tokens`、`config.json` 永続化・標準文挿入・初期値リセット）
+  - 任意導入バッチ `setup_gguf.bat`（`llama-cpp-python`）
+- **プロジェクト保存・再開・履歴管理（軽量 JSON 方式）**
+  - `app/project_manager.py` / `static/js/project_manager.js` およびヘッダー右側 `💾 プロジェクト` モーダル
+  - 作業状態・編集後テキスト・翻訳・タイムスタンプ補正・波形データ・各種設定を `projects/<project_id>.json` に保存／復元（重い動画・WAV はコピーせず参照）
+  - 保存済みプロジェクトが参照中の `temp_preview/<session_id>/` を一括削除から自動保護し、履歴削除時は安全ガード（共有参照・現在作業中は保持）付きで関連 Temp フォルダを同時削除
+- **掛け声・吐息の非言語音補完オプション（Phase 5・ハイブリッド方式）**
+  - `app/asr_aux.py`: Whisper の既存時刻・本文を破壊せず、空白区間（無音除外付き）のみ `SenseVoice`（`funasr`）または音声 LLM（`Qwen2-Audio` 等 `.safetensors` / `transformers`）で補完・マージ（初期値 OFF・任意依存 `setup_asr_aux.bat`）
+
+### Changed
+- **エラー通知改善**: UI エラートーストを自動消去なし（`📋 コピー` / `✕ 閉じる` 付き）へ変更し、バックグラウンドジョブ例外を CMD へ詳細出力（`_log_job_error()`）
+- **バージョン更新**: `server.py` / `static/index.html` / `README.md` を `v0.2.0` へ更新
+- **`.gitignore` 更新**: 保存済み作業履歴 JSON（`projects/`）を Git 管理対象から除外
+
+### Fixed
+- ダークテーマ時に数値入力欄（`input[type="number"]`）の背景が白く浮く表示不具合を修正（`static/css/style.css`）
+- `job_manager.create_job("model_download")` の引数漏れ、DL モーダル・トーストの重なり順、DL ボタン幅の崩れを修正
+
+---
+
 ## [0.1.1] - 2026-12-20
 
 セットアップ／アップデート時の Python 検出・GPU 世代別 PyTorch 導入・CUDA DLL 競合に関する不具合を修正し、VRAM 容量に応じた文字起こし `compute_type` 自動選択を追加したメンテナンスリリース。

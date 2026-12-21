@@ -1,6 +1,6 @@
 # 🎙️ Voice Extractor & Transcriber WebUI
 
-[![Version](https://img.shields.io/badge/Version-v0.1.1_(Dev)-blue.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v0.2.0_(Dev)-blue.svg)](./CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%20--%203.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![CUDA](https://img.shields.io/badge/GPU-NVIDIA%20CUDA-76B900.svg?logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-zone)
@@ -11,7 +11,7 @@
 [Irodori-TTS](https://github.com/fxty2006/Irodori-TTS-Enhanced-Plus) の参照音声話者ファイル（`.speaker.safetensors`）を作成する際の補助ツール（動画・音声素材からのクリーンな声抽出およびテキスト文字起こし）として、完全ローカル環境（API 課金なし・独立仮想環境 `.venv`）で動作するよう開発しています。
 
 > [!NOTE]
-> 本ツールは **現在開発中（`v0.1.1` Development Preview）** です。仕様や画面構成は今後のアップデートで変更される場合があります。変更履歴は [CHANGELOG.md](./CHANGELOG.md) をご覧ください。
+> 本ツールは **現在開発中（`v0.2.0` Development Preview）** です。仕様や画面構成は今後のアップデートで変更される場合があります。変更履歴は [CHANGELOG.md](./CHANGELOG.md) をご覧ください。
 
 ---
 
@@ -35,19 +35,23 @@
 - **Hybrid Demucs (`hdemucs_high`)** による 4-Stem 音源分離も選択可能
 - STFT スペクトルゲーティングによる定常ノイズ除去（単体適用／音声分離との併用）と 0〜100% の強度調整
 
-### 🎬 映像同期リアルタイムミキサー
+### 🎬 映像同期リアルタイムミキサー ＆ 字幕プレビュー
 - 元動画の音声を自動ミュートし、分離後の **トラック A（声）** と **トラック B（背景音/BGM）** を映像と同期再生
-- Web Audio API による遅延のないリアルタイム音量スライダー（0%〜150%、95〜105% スナップ吸着）・ミュート・ソロ再生
-- Canvas 波形表示と波形クリックによる即時シーク、ライト / ダーク / システム自動テーマ切替
+- 全4プレイヤー `[⏮] [▶/⏸] [⏹]` 統一、Web Audio API による遅延のないリアルタイム音量スライダー（0%〜150%、95〜105% スナップ吸着）・ミュート・ソロ再生
+- Canvas 波形表示・クリックシーク、**動画字幕オーバーレイ（`OFF` / `日本語訳` / `原文` / `2段`）**、および **字幕ごと全画面表示**（無操作 2.5 秒で操作バー自動非表示）
+- ライト / ダーク / システム自動テーマ切替
 
-### 📝 オンデマンド文字起こし
-- **Whisper `large-v3-turbo`**（`faster-whisper` 優先／`openai-whisper` フォールバック）による高速ローカル推論
-- 用途別プロンプトプリセット（通常・標準会話／笑い声・感情・相槌／吐息・叫び／掛け声・アクション／カスタム手動編集）
-- Silero VAD 無音カット無効化オプション（短い掛け声・単発音の拾得対応）＆ **SRT 字幕生成**
+### 📝 オンデマンド文字起こし ＆ 完全ローカル日本語翻訳
+- **3層モデル管理（外部 JSON カタログ / 無料 Hugging Face 検索 / 手動配置スキャン）** に対応し、**勝手な自動ダウンロードは一切行いません**
+- **Whisper モデル選択式**（`large-v3-turbo` / `large-v3` / `medium` / `small` 等、`faster-whisper` 優先／`openai-whisper` フォールバック）
+- 用途別プロンプトプリセット、Silero VAD 無音カット無効化、**タイムスタンプ直接編集＆全体一括補正（`±0.1s` / `±0.5s`）**、**SRT 字幕生成**
+- **掛け声・吐息の非言語音補完オプション（初期値 OFF・任意依存 `setup_asr_aux.bat`）**: `SenseVoice` または音声 LLM（`.safetensors`）で Whisper の空白区間のみ非破壊補完
+- **完全ローカル日本語翻訳（有料 API・Ollama 不要）**: `NLLB-200-distilled-600M`（CT2 INT8）＋任意 `.gguf` ローカル LLM（`setup_gguf.bat`・折りたたみ詳細設定 UI 付き）、VRAM 自動スワップ／常駐制御
 
-### 💾 明示的保存 ＆ 無劣化出力
+### 💾 プロジェクト保存・再開 ＆ 明示的保存・無劣化出力
+- ヘッダーの **「💾 プロジェクト」** から作業状態（編集後テキスト・翻訳・タイムスタンプ補正・波形・設定）を軽量 JSON（`projects/`）へ保存／再開（参照中 Temp は自動保護、履歴削除時に安全ガード付きで関連 Temp を同時削除可）
 - 分離時点では一時領域 `temp_preview/` にのみ生成し、未処理・対象外の保存ボタンは暗転制御
-- **24bit / 48kHz PCM WAV** 出力、映像ストリーム無劣化コピーでの **音声差し替え MP4**、**映像のみ無音 MP4**、**TXT / SRT** 出力
+- **24bit / 48kHz PCM WAV**、映像無劣化コピーの **音声差し替え MP4**、**映像のみ無音 MP4**、**TXT / SRT / 日本語訳 TXT・SRT / 2段字幕 SRT** 出力
 - `%date%` / `%time%` / `%filename%` / `%mode%` 変数対応の保存パス設定（`config.json` 永続化）と一括保存ボタン
 
 ### 🛡️ 独立仮想環境 ＆ パス隔離
@@ -151,8 +155,12 @@ git pull
 ### 2. 文字起こし：`Whisper large-v3-turbo`
 - **採用理由**：`large-v3` 並みの高い日本語認識精度を維持しつつ、デコーダ層を軽量化して推論速度を大幅に引き上げたモデルであり、`faster-whisper`（`float16`）実行時の VRAM 消費も **約 2GB 〜 3GB 程度** とコンパクトなため採用しています。分離モデルと合わせても **VRAM 8GB / 16GB 環境でそのまま動作します**。
 - **現状仕様と自動フォールバック**：
-  - 初回の文字起こし実行時に、`models/faster-whisper/`（またはフォールバック時は `models/whisper/`）へ自動ダウンロードされます。
-  - 現在の `v0.1.1` ではモデル固定（`small` / `medium` 等の軽量モデルを UI から切り替える機能は未実装）ですが、万一 GPU の VRAM 不足等で実行時エラーが発生した際は、**自動的に CPU（`int8` 軽量推論）へフォールバックして処理を完走する安全機構** が組み込まれています。
+  - `v0.2.0` より、Step 4 のモデル選択欄および「📖 ガイド・🔎 検索」モーダルから `large-v3-turbo` / `large-v3` / `medium` / `small` や手動配置 CT2 モデルを選択できます（勝手な自動ダウンロードは行わず、確認済み操作時のみ取得します）。
+  - 万一 GPU の VRAM 不足等で実行時エラーが発生した際は、**自動的に CPU（`int8` 軽量推論）へフォールバックして処理を完走する安全機構** が組み込まれています。
+
+### 3. 日本語翻訳・非言語音補完（任意オプション）
+- **日本語翻訳（完全ローカル）**: 定番の **`NLLB-200-distilled-600M`（CT2 INT8）** は追加パッケージ不要で利用できます。`.gguf` 形式のローカル LLM を使う場合は、フォルダ直下の **`setup_gguf.bat`** を実行して `llama-cpp-python` を導入してください。
+- **非言語音補完（ハイブリッド方式・初期値 OFF）**: `SenseVoice`（`funasr`）または音声 LLM（`.safetensors` / `transformers`）を使う場合は、フォルダ直下の **`setup_asr_aux.bat`** を実行して必要な任意パッケージを導入してください。
 
 ---
 
@@ -205,34 +213,44 @@ git pull
 
 ```text
 VoiceExtractorTranscriberWebUI/
-├── server.py                   # FastAPI / uvicorn 起動エントリーポイント (v0.1.1)
+├── server.py                   # FastAPI / uvicorn 起動エントリーポイント (v0.2.0)
 ├── setup_venv.bat              # 専用仮想環境 (.venv) 構築・モデル/FFmpeg取得バッチ
+├── setup_gguf.bat              # 任意: GGUF翻訳用 llama-cpp-python 導入バッチ
+├── setup_asr_aux.bat           # 任意: 非言語音補完用 funasr / transformers 導入バッチ
 ├── run_webui.bat               # 環境変数隔離・ワンクリック起動バッチ
 ├── update.bat                  # ワンクリック更新 (git pull + .venv 依存同期) バッチ
 ├── requirements.txt            # 必要 Python パッケージ一覧
 ├── CHANGELOG.md                # バージョン別改変履歴
 ├── README.md                   # 本ドキュメント
-├── .gitignore                  # .venv / .cache / models / temp_preview / outputs / config.json 等除外
+├── .gitignore                  # .venv / .cache / models / temp_preview / outputs / projects / config.json 等除外
 ├── docs/
 │   └── images/                 # README 用画面スクリーンショット
 ├── app/                        # バックエンドモジュール群
 │   ├── paths.py                # アプリ内キャッシュ固定・FFmpeg解決
 │   ├── config_manager.py       # 初期値管理・設定読込/保存/初期化 (初回変更時に config.json を自動生成)
 │   ├── prefix_resolver.py      # 保存プリフィックス変数展開
-│   ├── temp_manager.py         # temp_preview/ 容量監視・手動一括削除
+│   ├── temp_manager.py         # temp_preview/ 容量監視・プロジェクト保護・手動一括削除
+│   ├── project_manager.py      # プロジェクト保存・再開・履歴管理 (軽量JSON・Temp同時削除)
+│   ├── model_registry.py       # 3層モデル管理・VRAM診断・無料HF検索・形式検証
+│   ├── asr_models.json         # ASR / 非言語音補完モデル外部カタログ
+│   ├── translator_models.json  # 翻訳モデル外部カタログ
 │   ├── job_manager.py          # 非同期ジョブ・進捗状態管理
 │   ├── mdx_net_engine.py       # UVR MDX-NET (onnx2torch) GPU 推論エンジン
 │   ├── audio_separator.py      # 音源分離ディスパッチ・STFTノイズ除去・波形算出
 │   ├── transcriber.py          # Faster-Whisper / Whisper 文字起こし・SRT生成
-│   ├── media_exporter.py       # 24bit/48kHz WAV・無劣化MP4・TXT/SRT 書き出し
+│   ├── asr_aux.py              # 非言語音補完ハイブリッド推論・非破壊マージ
+│   ├── translator.py           # 完全ローカル翻訳 (NLLB-200 CT2 / GGUF)
+│   ├── media_exporter.py       # 24bit/48kHz WAV・無劣化MP4・TXT/SRT/2段SRT 書き出し
 │   └── api_routes.py           # FastAPI REST API・HTTP Range 配信
 ├── static/                     # フロントエンドモジュール群
 │   ├── index.html              # 2カラムメイン画面
 │   ├── css/style.css           # ライト / ダーク両対応スタイルシート
 │   └── js/
 │       ├── theme.js            # テーマ切替制御
-│       ├── ui_state.js         # ボタン状態遷移・パスプレビュー・Temp表示制御
-│       ├── audio_video_sync.js # Web Audio API ミキサー・映像同期・Canvas波形
+│       ├── ui_state.js         # ボタン状態遷移・タイムスタンプ編集・パスプレビュー・Temp表示制御
+│       ├── audio_video_sync.js # Web Audio API ミキサー・映像同期・字幕オーバーレイ・全画面・Canvas波形
+│       ├── model_manager.js    # モデル選択・ガイド/HF検索モーダル制御
+│       ├── project_manager.js  # プロジェクト保存・再開・履歴削除モーダル制御
 │       └── api_client.js       # バックエンド API クライアント・進捗モーダル制御
 └── tests/
     └── test_backend_modules.py # バックエンド単体・結合テスト
@@ -242,5 +260,5 @@ VoiceExtractorTranscriberWebUI/
 
 ## 📌 バージョン情報・改変履歴
 
-- **現在のバージョン**: **`v0.1.1`**（開発中プレビュー / 2026-12-20）
+- **現在のバージョン**: **`v0.2.0`**（開発中プレビュー / 2026-12-21）
 - 詳細な変更内容は **[CHANGELOG.md](./CHANGELOG.md)** を参照してください。

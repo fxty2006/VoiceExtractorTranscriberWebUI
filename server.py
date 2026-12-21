@@ -24,7 +24,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Voice Extractor & Transcriber WebUI（音声分離・文字起こしWebUI）",
         description="ローカルGPUを用いた音声分離・ノイズ除去・文字起こし・無劣化動画書き出しツール",
-        version="0.1.1",
+        version="0.2.0",
     )
     app.include_router(api_router)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

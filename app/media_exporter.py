@@ -254,39 +254,41 @@ def export_transcript_files(
     mode: str,
     text_content: str,
     srt_content: str = "",
+    text_ja_content: str = "",
+    srt_ja_content: str = "",
+    srt_bilingual_content: str = "",
     now: Optional[datetime] = None,
 ) -> List[str]:
-    """文字起こしテキスト（.txt）および字幕（.srt）を本保存し、保存パス一覧を返す。"""
-    if not text_content.strip():
-        raise ValueError("保存する文字起こしテキストが空です。")
+    """文字起こしテキスト（.txt）・字幕（.srt）・任意の日本語訳/2段字幕を本保存し、保存パス一覧を返す。"""
+    if not text_content.strip() and not text_ja_content.strip():
+        raise ValueError("保存する文字起こし・翻訳テキストが空です。")
 
     ts = now or datetime.now()
     saved_paths: List[str] = []
 
-    txt_path = resolve_output_path(
-        output_dir_raw=output_dir,
-        pattern_raw=filename_pattern,
-        original_filename=original_filename,
-        mode=mode,
-        suffix_with_ext="_transcript.txt",
-        now=ts,
-    )
-    txt_path.parent.mkdir(parents=True, exist_ok=True)
-    txt_path.write_text(text_content, encoding="utf-8")
-    saved_paths.append(str(txt_path))
-
-    if srt_content.strip():
-        srt_path = resolve_output_path(
+    def _write_text(suffix: str, content: str) -> None:
+        out_path = resolve_output_path(
             output_dir_raw=output_dir,
             pattern_raw=filename_pattern,
             original_filename=original_filename,
             mode=mode,
-            suffix_with_ext="_subtitles.srt",
+            suffix_with_ext=suffix,
             now=ts,
         )
-        srt_path.parent.mkdir(parents=True, exist_ok=True)
-        srt_path.write_text(srt_content, encoding="utf-8")
-        saved_paths.append(str(srt_path))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(content, encoding="utf-8")
+        saved_paths.append(str(out_path))
+
+    if text_content.strip():
+        _write_text("_transcript.txt", text_content)
+    if srt_content.strip():
+        _write_text("_subtitles.srt", srt_content)
+    if text_ja_content.strip():
+        _write_text("_transcript_ja.txt", text_ja_content)
+    if srt_ja_content.strip():
+        _write_text("_subtitles_ja.srt", srt_ja_content)
+    if srt_bilingual_content.strip():
+        _write_text("_subtitles_bilingual.srt", srt_bilingual_content)
 
     return saved_paths
 
@@ -307,6 +309,9 @@ def export_all_media(
     solo_b: bool = False,
     text_content: Optional[str] = None,
     srt_content: Optional[str] = None,
+    text_ja_content: Optional[str] = None,
+    srt_ja_content: Optional[str] = None,
+    srt_bilingual_content: Optional[str] = None,
 ) -> List[str]:
     """
     全成果物を同一の基準日時（同一タイムスタンプ）でアトミックに書き出し、保存パス一覧を返す。
@@ -368,15 +373,18 @@ def export_all_media(
         )
         saved_paths.append(vo_mp4)
 
-    # 3. 文字起こしテキスト・字幕がある場合
-    if text_content and text_content.strip():
+    # 3. 文字起こしテキスト・字幕・任意の日本語訳/2段字幕がある場合
+    if (text_content and text_content.strip()) or (text_ja_content and text_ja_content.strip()):
         txt_paths = export_transcript_files(
             output_dir=output_dir,
             filename_pattern=filename_pattern,
             original_filename=original_filename,
             mode=mode,
-            text_content=text_content,
+            text_content=text_content or "",
             srt_content=srt_content or "",
+            text_ja_content=text_ja_content or "",
+            srt_ja_content=srt_ja_content or "",
+            srt_bilingual_content=srt_bilingual_content or "",
             now=now,
         )
         saved_paths.extend(txt_paths)

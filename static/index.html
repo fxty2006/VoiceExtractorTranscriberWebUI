@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Voice Extractor &amp; Transcriber WebUI v0.1.1（音声分離・文字起こしWebUI）</title>
+  <title>Voice Extractor &amp; Transcriber WebUI v0.2.0（音声分離・文字起こしWebUI）</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%99%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
@@ -16,13 +16,16 @@
         <div class="brand-title">
           <div class="brand-heading-row">
             <h1>Voice Extractor &amp; Transcriber WebUI（音声分離・文字起こしWebUI）</h1>
-            <span class="version-badge" id="appVersionBadge" title="開発中バージョン (Development Preview)">v0.1.1</span>
+            <span class="version-badge" id="appVersionBadge" title="開発中バージョン (Development Preview)">v0.2.0</span>
           </div>
           <p>ローカルGPU 音声分離・ノイズ除去・映像同期プレビュー・文字起こし</p>
         </div>
       </div>
 
       <div class="header-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnOpenProjectModal" title="作業中の状態を軽量JSONで保存・履歴から再開・不要なTempを同時削除">
+          💾 プロジェクト
+        </button>
         <span class="status-badge" id="systemStatusBadge">
           <span class="spinner-dot"></span>
           <span id="systemStatusText">初期化中...</span>
@@ -88,7 +91,11 @@
             </div>
             <audio id="origAudioEl" preload="metadata"></audio>
             <div class="player-bar">
-              <button type="button" class="play-circle-btn" id="origPlayBtn" disabled>▶</button>
+              <div class="player-btn-group">
+                <button type="button" class="play-circle-btn play-circle-btn-sub" id="origRestartBtn" title="先頭へ戻す (00:00)" disabled>⏮</button>
+                <button type="button" class="play-circle-btn" id="origPlayBtn" title="再生 / 一時停止" disabled>▶</button>
+                <button type="button" class="play-circle-btn play-circle-btn-sub" id="origStopBtn" title="停止して先頭へリセット" disabled>⏹</button>
+              </div>
               <div class="progress-track" id="origProgressTrack"><div class="progress-fill" id="origProgressFill"></div></div>
               <span class="time-text" id="origTimeText">00:00 / 00:00</span>
             </div>
@@ -195,7 +202,16 @@
           <div class="video-sync-box" id="videoSyncBox">
             <div class="video-sync-header">
               <div class="video-sync-title">🎬 同期映像プレビューモニター</div>
-              <span class="sync-pill" id="syncTrackLabel">🔗 ファイル読み込み待ち</span>
+              <div class="video-subtitle-controls">
+                <select id="subtitlePreviewSelect" class="subtitle-preview-select" title="プレビュー上の字幕表示切替">
+                  <option value="off" selected>💬 字幕: OFF</option>
+                  <option value="ja">💬 字幕: 日本語訳</option>
+                  <option value="orig">💬 字幕: 原文</option>
+                  <option value="both">💬 字幕: 2段（原文＋訳）</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnVideoFullscreen" title="プレビュー映像を字幕ごと全画面表示" disabled>⛶ 全画面</button>
+                <span class="sync-pill" id="syncTrackLabel">🔗 ファイル読み込み待ち</span>
+              </div>
             </div>
             <div class="video-hud-bar">
               <span id="videoFileHud">ファイル未読込</span>
@@ -208,10 +224,22 @@
                 <div class="video-placeholder-caption">動画読み込み・分離後、下の「▶」を押すと映像が音声と同期再生されます</div>
                 <div class="video-placeholder-sub">※ 元映像の音声は自動ミュートされ、下のトラックA/Bまたはミックス音声が再生されます</div>
               </div>
+              <div class="video-subtitle-overlay" id="videoSubtitleOverlay" aria-live="off"></div>
+              <button type="button" class="video-fs-exit-btn" id="btnExitFullscreen" title="全画面を解除 (Esc)">✕ 解除</button>
+              <div class="video-fs-controls" id="videoFsControls">
+                <div class="player-btn-group">
+                  <button type="button" class="play-circle-btn play-circle-btn-sub" id="fsRestartBtn" title="先頭へ戻す (00:00)" disabled>⏮</button>
+                  <button type="button" class="play-circle-btn" id="fsPlayBtn" title="再生 / 一時停止" disabled>▶</button>
+                  <button type="button" class="play-circle-btn play-circle-btn-sub" id="fsStopBtn" title="停止して先頭へリセット" disabled>⏹</button>
+                </div>
+                <div class="progress-track video-fs-progress" id="fsProgressTrack"><div class="progress-fill" id="fsProgressFill"></div></div>
+                <span class="time-text video-fs-time" id="fsTimeText">00:00 / 00:00</span>
+              </div>
             </div>
             <div class="video-audio-only-notice" id="videoAudioOnlyNotice">
               🎵 音声ファイル（映像なし）が入力されているため、映像モニターは非表示です
             </div>
+            <div class="audio-subtitle-band" id="audioSubtitleBand" aria-live="off"></div>
           </div>
 
           <audio id="trackAAudioEl" preload="auto"></audio>
@@ -233,7 +261,11 @@
               <canvas id="waveCanvasA" class="wave-canvas" title="クリックで再生位置をシーク"></canvas>
             </div>
             <div class="player-bar">
-              <button type="button" class="play-circle-btn" id="playBtnA" disabled>▶</button>
+              <div class="player-btn-group">
+                <button type="button" class="play-circle-btn play-circle-btn-sub" id="restartBtnA" title="先頭へ戻す (00:00)" disabled>⏮</button>
+                <button type="button" class="play-circle-btn" id="playBtnA" title="再生 / 一時停止" disabled>▶</button>
+                <button type="button" class="play-circle-btn play-circle-btn-sub" id="stopBtnA" title="停止して先頭へリセット" disabled>⏹</button>
+              </div>
               <div class="progress-track" id="progTrackA"><div class="progress-fill" id="progA" style="background-color: var(--track-a);"></div></div>
               <span class="time-text" id="timeA">00:00 / 00:00</span>
             </div>
@@ -261,7 +293,11 @@
               <canvas id="waveCanvasB" class="wave-canvas" title="クリックで再生位置をシーク"></canvas>
             </div>
             <div class="player-bar">
-              <button type="button" class="play-circle-btn" id="playBtnB" disabled>▶</button>
+              <div class="player-btn-group">
+                <button type="button" class="play-circle-btn play-circle-btn-sub" id="restartBtnB" title="先頭へ戻す (00:00)" disabled>⏮</button>
+                <button type="button" class="play-circle-btn" id="playBtnB" title="再生 / 一時停止" disabled>▶</button>
+                <button type="button" class="play-circle-btn play-circle-btn-sub" id="stopBtnB" title="停止して先頭へリセット" disabled>⏹</button>
+              </div>
               <div class="progress-track" id="progTrackB"><div class="progress-fill" id="progB" style="background-color: var(--track-b);"></div></div>
               <span class="time-text" id="timeB">00:00 / 00:00</span>
             </div>
@@ -280,7 +316,11 @@
               <span class="file-meta">再生中にスライダー・ミュート・ソロを変更すると即座に音量へ反映されます</span>
             </div>
             <div class="player-bar">
-              <button type="button" class="play-circle-btn" id="playBtnMix" disabled>▶</button>
+              <div class="player-btn-group">
+                <button type="button" class="play-circle-btn play-circle-btn-sub" id="restartBtnMix" title="先頭へ戻す (00:00)" disabled>⏮</button>
+                <button type="button" class="play-circle-btn" id="playBtnMix" title="再生 / 一時停止" disabled>▶</button>
+                <button type="button" class="play-circle-btn play-circle-btn-sub" id="stopBtnMix" title="停止して先頭へリセット" disabled>⏹</button>
+              </div>
               <div class="progress-track" id="progTrackMix"><div class="progress-fill" id="progMix"></div></div>
               <span class="time-text" id="timeMix">00:00 / 00:00</span>
             </div>
@@ -291,7 +331,43 @@
         <section class="card">
           <div class="card-header">
             <h2 class="card-title"><span class="step-num">4</span> テキスト抽出（トラックA連動・文字起こし）</h2>
-            <span class="file-meta">Whisper large-v3-turbo (ローカル推論)</span>
+            <span class="file-meta" id="whisperEngineMeta">Whisper ローカル推論</span>
+          </div>
+
+          <div class="model-select-row">
+            <label for="whisperModelSelect" class="preset-label">文字起こしモデル:</label>
+            <select id="whisperModelSelect" class="model-select">
+              <option value="large-v3-turbo">読込中...</option>
+            </select>
+            <div class="model-action-btns">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnOpenModelModal" title="VRAM推奨容量ガイドと無料 Hugging Face モデル検索">📖 ガイド・🔎 検索</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnOpenWhisperFolder" title="models/faster-whisper フォルダを開く">📂 フォルダ</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnRescanModels" title="手動配置したモデルを再スキャン">🔄 再スキャン</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnUnloadModels" title="メモリ・VRAMに保持中のAIモデル（Whisper・非言語音補完・翻訳）を一括解放します">🧹 メモリ解放</button>
+            </div>
+          </div>
+
+          <div class="model-select-row">
+            <label for="asrAuxModelSelect" class="preset-label" title="Whisperが取りこぼした空白区間だけを別モデル（SenseVoice / 音声LLM）で補完します">非言語音補完:</label>
+            <select id="asrAuxModelSelect" class="model-select">
+              <option value="off" selected>OFF（標準・Whisperのみ）</option>
+            </select>
+            <div class="model-action-btns">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnOpenAsrAuxFolder" title="models/asr_aux フォルダを開く">📂 フォルダ</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnRescanAsrAux" title="非言語音補完モデルを再スキャン">🔄 再スキャン</button>
+            </div>
+          </div>
+
+          <div class="asr-aux-options-row" id="asrAuxOptionsRow">
+            <label class="asr-aux-gap-label" for="asrAuxMinGapInput" title="Whisperの既存セリフ間にこの秒数以上の空白があり、かつ無音でない区間を補完対象にします">
+              <span>補完対象の最小空白(秒):</span>
+              <input type="number" id="asrAuxMinGapInput" min="0.15" max="5.0" step="0.05" value="0.4" disabled>
+            </label>
+            <label class="checkbox-inline" title="補完された行の先頭に [補完] タグを付け、Whisper原文と見分けやすくします">
+              <input type="checkbox" id="asrAuxTagCheck" checked disabled>
+              <span>補完行に <code>[補完]</code> タグを付与</span>
+            </label>
+            <span>※ 任意依存（<code>setup_asr_aux.bat</code>）・初期値 OFF（既存時刻は上書きしません）</span>
           </div>
 
           <div class="transcribe-toolbar">
@@ -302,9 +378,14 @@
               </button>
               <div class="transcribe-settings">
                 <select id="langSelect">
+                  <option value="auto">言語: 自動検出 (auto)</option>
                   <option value="ja" selected>言語: 日本語 (ja)</option>
                   <option value="en">言語: 英語 (en)</option>
-                  <option value="auto">言語: 自動検出</option>
+                  <option value="zh">言語: 中国語 (zh)</option>
+                  <option value="ko">言語: 韓国語 (ko)</option>
+                  <option value="es">言語: スペイン語 (es)</option>
+                  <option value="fr">言語: フランス語 (fr)</option>
+                  <option value="de">言語: ドイツ語 (de)</option>
                 </select>
                 <label class="checkbox-inline">
                   <input type="checkbox" id="timestampCheck" checked>
@@ -336,11 +417,100 @@
             </div>
           </div>
 
+          <div class="timing-offset-bar" id="timingOffsetBar">
+            <span class="timing-offset-label">⏱ 全体タイミング補正:</span>
+            <div class="timing-offset-btns">
+              <button type="button" class="btn btn-secondary btn-xs" id="btnOffsetM05" disabled>-0.5s</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnOffsetM01" disabled>-0.1s</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnOffsetReset" disabled>0.0s リセット</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnOffsetP01" disabled>+0.1s</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnOffsetP05" disabled>+0.5s</button>
+            </div>
+            <span class="offset-badge" id="offsetBadge">0.0s</span>
+          </div>
+
           <textarea id="transcriptArea" class="transcript-textarea" placeholder="音声分離後に「トラックAの声から文字起こしを実行」ボタンを押すと、ここに抽出されたテキストが表示されます（手動編集も可能）。"></textarea>
 
           <div class="textarea-footer">
             <span>※ 分離処理と連動せず、ボタンを押した時のみ文字起こしが作動します</span>
             <button type="button" class="btn btn-secondary btn-sm" id="btnCopyTranscript" disabled>📋 テキストをコピー</button>
+          </div>
+
+          <!-- 日本語翻訳（完全ローカル）エリア -->
+          <div class="translate-section" id="translateSection">
+            <div class="translate-header">
+              <strong class="translate-title">🌐 日本語翻訳（完全ローカル・オフライン完結）</strong>
+              <span class="file-meta" id="translatorEngineMeta">NLLB-200 / GGUF</span>
+            </div>
+
+            <div class="model-select-row" style="margin-bottom: 8px;">
+              <label for="translatorModelSelect" class="preset-label">翻訳モデル:</label>
+              <select id="translatorModelSelect" class="model-select">
+                <option value="nllb-200-600m">読込中...</option>
+              </select>
+              <div class="model-action-btns">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnOpenTranslatorGuide" title="ガイド・無料 Hugging Face 検索を開く">📖 ガイド・🔎 検索</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnOpenTranslatorFolder" title="models/translator フォルダを開く">📂 フォルダ</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnRescanTranslator" title="翻訳モデルを再スキャン">🔄 再スキャン</button>
+              </div>
+            </div>
+
+            <div class="translate-controls-row">
+              <button type="button" id="btnTranslate" class="btn btn-primary" style="width: auto; padding: 8px 16px; font-size: 0.86rem;" disabled>
+                🌐 日本語へ翻訳を実行
+              </button>
+              <label class="preset-label" for="vramModeSelect">メモリ制御:</label>
+              <select id="vramModeSelect" class="hf-select" title="VRAM 12GB未満は自動スワップ、12GB以上は同時常駐します">
+                <option value="auto" selected>自動判定（推奨）</option>
+                <option value="swap">省メモリ優先（都度解放）</option>
+                <option value="resident">常駐優先（高速切替）</option>
+              </select>
+            </div>
+
+            <label class="auto-translate-box" id="autoTranslateBox">
+              <input type="checkbox" id="autoTranslateCheck">
+              <span id="autoTranslateLabel">文字起こし完了後に続けて自動で日本語訳まで実行（通常は OFF 推奨）</span>
+            </label>
+
+            <details class="gguf-advanced-details" id="ggufAdvancedDetails">
+              <summary class="gguf-advanced-summary">
+                ⚙ GGUF 翻訳の詳細設定（システムプロンプト・temperature・繰り返し抑制・最大長）
+              </summary>
+              <div class="gguf-advanced-body">
+                <div class="gguf-prompt-header">
+                  <label for="ggufSystemPromptInput" class="custom-prompt-label" style="color: var(--text-main);">翻訳システムプロンプト（空欄時は標準プロンプトを自動適用）:</label>
+                  <div class="model-action-btns">
+                    <button type="button" class="btn btn-secondary btn-xs" id="btnFillDefaultGgufPrompt" title="編集ベースとして標準プロンプトを入力欄へコピー">📝 標準文を挿入</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btnResetGgufParams" title="プロンプト・temperature・repeat_penalty・max_tokens を初期値へ戻す">↺ 初期値に戻す</button>
+                  </div>
+                </div>
+                <textarea id="ggufSystemPromptInput" class="custom-prompt-textarea" rows="3" placeholder="空欄時は標準の字幕翻訳システムプロンプトを自動適用します"></textarea>
+
+                <div class="gguf-param-grid">
+                  <label class="gguf-param-item" for="ggufTemperatureInput" title="低いほど忠実・安定、高いほど自然な言い回し変化（範囲 0.0〜1.5）">
+                    <span class="gguf-param-label">temperature <small>(0.0〜1.5)</small></span>
+                    <input type="number" id="ggufTemperatureInput" min="0" max="1.5" step="0.05" value="0.1">
+                  </label>
+                  <label class="gguf-param-item" for="ggufRepeatPenaltyInput" title="同じ語句の繰り返し・ループを抑える強さ（範囲 1.0〜2.0）">
+                    <span class="gguf-param-label">repeat_penalty <small>(1.0〜2.0)</small></span>
+                    <input type="number" id="ggufRepeatPenaltyInput" min="1" max="2" step="0.05" value="1.15">
+                  </label>
+                  <label class="gguf-param-item" for="ggufMaxTokensInput" title="1セグメントあたりの最大出力トークン数（範囲 32〜1024）">
+                    <span class="gguf-param-label">max_tokens <small>(32〜1024)</small></span>
+                    <input type="number" id="ggufMaxTokensInput" min="32" max="1024" step="16" value="256">
+                  </label>
+                </div>
+
+                <div class="gguf-param-note">※ 上記設定は <code>.gguf</code> 形式の翻訳 LLM 利用時のみ適用されます（<code>NLLB-200</code> 等の CT2 翻訳モデルには影響しません）。</div>
+              </div>
+            </details>
+
+            <textarea id="translatedArea" class="transcript-textarea translated-textarea" placeholder="原文がある状態で「🌐 日本語へ翻訳を実行」を押すと、ここに日本語訳が表示されます（直接編集・時刻微調整・動画字幕プレビュー連動）。"></textarea>
+
+            <div class="textarea-footer">
+              <span>※ 原文テキスト欄で手動修正した最新内容を読み取って翻訳します</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCopyTranslated" disabled>📋 日本語訳をコピー</button>
+            </div>
           </div>
         </section>
 
@@ -382,6 +552,10 @@
               <span class="var-chip" data-var="%mode%">+ %mode%</span>
             </div>
             <div class="path-preview-box" id="pathPreview"></div>
+            <label class="checkbox-inline" style="margin-top: 8px; font-size: 0.8rem;">
+              <input type="checkbox" id="exportBilingualCheck">
+              翻訳済みの場合、2段字幕（上段：原文 / 下段：日本語訳）<code>_subtitles_bilingual.srt</code> も保存する
+            </label>
           </div>
 
           <div class="export-grid">
@@ -466,11 +640,153 @@
     </div>
   </div>
 
+  <!-- モデルガイド・無料 Hugging Face 検索モーダル -->
+  <div class="progress-modal-overlay" id="modelModalOverlay" style="display: none;">
+    <div class="model-modal-card">
+      <div class="model-modal-header">
+        <h3>📖 モデル管理・VRAM 推奨容量ガイド・🔎 Hugging Face 無料検索</h3>
+        <button type="button" class="btn btn-secondary btn-xs" id="btnCloseModelModal">✕ 閉じる</button>
+      </div>
+      <div class="vram-diag-banner" id="modalVramBanner">GPU / VRAM 診断中...</div>
+      <div class="modal-dl-status" id="modalDlStatus" style="display: none;"></div>
+      <div class="model-modal-tabs">
+        <button type="button" class="modal-tab-btn active" data-modal-tab="search">🔎 Hugging Face 無料検索</button>
+        <button type="button" class="modal-tab-btn" data-modal-tab="guide">📖 取得状況・VRAM 推奨容量・設置ガイド</button>
+      </div>
+
+      <div class="model-modal-body">
+        <!-- タブ1: Hugging Face 無料検索 -->
+        <div id="modalTabSearch">
+          <div class="hf-search-bar">
+            <select id="hfCategorySelect" class="hf-select">
+              <option value="translator_gguf" selected>翻訳・校正 LLM (GGUF)</option>
+              <option value="translator_ct2">翻訳専用 (CT2 / NLLB 等)</option>
+              <option value="whisper">文字起こし (Whisper CT2)</option>
+              <option value="asr_aux">非言語音補完 / 音声LLM</option>
+            </select>
+            <input type="text" id="hfSearchInput" placeholder="自由キーワード入力（例: qwen3, sakura, abliterated, kotoba）">
+            <select id="hfSortSelect" class="hf-select">
+              <option value="downloads" selected>DL数順</option>
+              <option value="likes">いいね順</option>
+              <option value="lastModified">更新が新しい順</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" id="btnRunHfSearch" style="width: auto;">🔎 検索</button>
+          </div>
+          <div class="hf-keyword-chips" id="hfKeywordChips"></div>
+          <div class="hf-safe-note">※ 無料の公開 Hugging Face 検索（APIキー・課金不要）。検索・容量確認だけでは一切ダウンロードせず、「⬇ ダウンロード」確認時のみ取得します。</div>
+          <div class="hf-search-results" id="hfSearchResults">
+            <div class="hf-detail-loading">カテゴリとキーワードを入力して「🔎 検索」を押してください。</div>
+          </div>
+        </div>
+
+        <!-- タブ2: 取得状況・VRAM 推奨容量・設置ガイド -->
+        <div id="modalTabGuide" style="display: none;">
+          <div id="modalCatalogList"></div>
+
+          <h4 class="guide-sub-title">📊 VRAM 容量別の推奨モデルファイル容量（GB）早見表</h4>
+          <table class="vram-guide-table">
+            <thead>
+              <tr>
+                <th>搭載 VRAM</th>
+                <th>推奨ファイル容量目安</th>
+                <th>おすすめサイズ・量子化</th>
+                <th>動作目安</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>4GB 以下 / CPU</td>
+                <td>0.6 〜 1.5 GB 以下</td>
+                <td>NLLB-200 600M / 1.5B〜2B GGUF (Q4_K_M)</td>
+                <td>自動スワップ（省メモリ）</td>
+              </tr>
+              <tr>
+                <td>6GB（GTX 1060 等）</td>
+                <td>0.6 〜 2.8 GB 以下</td>
+                <td>NLLB-200 600M / 3B〜4B GGUF (Q4_K_M)</td>
+                <td>自動スワップでフルGPU高速動作</td>
+              </tr>
+              <tr>
+                <td>8GB（RTX 4060 等）</td>
+                <td>4.0 〜 5.2 GB 以下</td>
+                <td>7B〜8B GGUF (Q4_K_M)</td>
+                <td>自動スワップで快適動作</td>
+              </tr>
+              <tr>
+                <td>12GB（RTX 3060 12G 等）</td>
+                <td>5.0 〜 8.5 GB 以下</td>
+                <td>7B〜8B (Q5/Q6) / 12B〜14B GGUF (Q4_K_M)</td>
+                <td>7B 以下なら同時常駐可</td>
+              </tr>
+              <tr>
+                <td>16GB〜24GB 以上</td>
+                <td>9.0 〜 16.0 GB 以下</td>
+                <td>Whisper large-v3 ＋ 14B〜32B GGUF (Q4_K_M) / 音声LLM</td>
+                <td>同時常駐可（待ち時間ゼロ）</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h4 class="guide-sub-title">📂 手動配置の 3 ステップ（完全オフライン対応）</h4>
+          <ol class="guide-steps">
+            <li>上の目安に合うモデルファイル（CT2 フォルダ / <code>.gguf</code> / 対応音声モデル）を用意する。</li>
+            <li>各カテゴリの「📂 フォルダ」で開いた <code>models/</code> 配下へ配置する。</li>
+            <li>「🔄 再スキャン」を押す（非対応・破損・不足ファイルは <code>⛔ 非対応</code> として安全に選択不可表示になります）。</li>
+          </ol>
+          <p class="guide-note">※ <code>.gguf</code> 形式の翻訳 LLM を利用する際は任意依存 <code>llama-cpp-python</code> が必要です（Phase 4 で案内）。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- プロジェクト保存・再開・履歴管理モーダル -->
+  <div class="progress-modal-overlay" id="projectModalOverlay" style="display: none;">
+    <div class="model-modal-card project-modal-card">
+      <div class="model-modal-header">
+        <h3>💾 プロジェクト保存・再開（履歴リスト）</h3>
+        <div class="model-action-btns">
+          <button type="button" class="btn btn-secondary btn-xs" id="btnOpenProjectsFolder" title="projects フォルダをエクスプローラーで開く">📂 フォルダ</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnCloseProjectModal">✕ 閉じる</button>
+        </div>
+      </div>
+
+      <div class="project-current-banner" id="projectCurrentBanner">
+        現在の状態: 未保存（ファイルを読み込むかテキストを入力すると保存できます）
+      </div>
+
+      <div class="project-save-box">
+        <label class="project-save-label" for="projectNameInput">現在の作業を保存（軽量 JSON・動画/WAV 実体はコピーせず参照）:</label>
+        <div class="project-save-row">
+          <input type="text" id="projectNameInput" placeholder="プロジェクト名（空欄時は元ファイル名を使用）">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnOverwriteProject" style="width: auto;" disabled>💾 上書き保存</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveNewProject" style="width: auto;">✨ 新規保存</button>
+        </div>
+        <div class="project-save-note">※ 保存済みプロジェクトが参照中の Temp プレビューは「Temp一括削除」から自動保護されます。</div>
+      </div>
+
+      <div class="project-history-header">
+        <h4 class="guide-sub-title" style="margin: 0;">📚 保存済みプロジェクト履歴</h4>
+        <button type="button" class="btn btn-secondary btn-xs" id="btnRefreshProjects">🔄 更新</button>
+      </div>
+
+      <label class="checkbox-inline project-delete-opt">
+        <input type="checkbox" id="projectDeleteTempCheck" checked>
+        <span>履歴を削除するときに関連する <strong>Temp ファイルも一緒に削除</strong> する（他履歴と共有中・現在作業中の場合は自動保護）</span>
+      </label>
+
+      <div class="model-modal-body project-history-list" id="projectHistoryList">
+        <div class="hf-detail-loading">履歴を読み込み中...</div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script src="/static/js/theme.js"></script>
   <script src="/static/js/ui_state.js"></script>
   <script src="/static/js/audio_video_sync.js"></script>
   <script src="/static/js/api_client.js"></script>
+  <script src="/static/js/model_manager.js"></script>
+  <script src="/static/js/project_manager.js"></script>
 </body>
 </html>

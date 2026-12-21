@@ -66,18 +66,53 @@ def segments_to_srt(segments: List[Dict[str, Any]]) -> str:
     return "\n\n".join(blocks) + ("\n" if blocks else "")
 
 
-def _load_transcriber_engine(force_device: Optional[str] = None) -> Dict[str, Any]:
-    """利用可能な文字起こしエンジン（faster-whisper優先、次点でopenai-whisper）をロードする。"""
+def unload_transcriber_model() -> None:
+    """VRAM解放用にロード済み文字起こしモデルをアンロードする。"""
     global _MODEL_INSTANCE
-    if _MODEL_INSTANCE is not None and force_device is None:
+    if _MODEL_INSTANCE is None:
+        return
+    import gc
+
+    _MODEL_INSTANCE = None
+    gc.collect()
+    if torch.cuda.is_available():
+        try:
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
+def _load_transcriber_engine(
+    force_device: Optional[str] = None,
+    model_id: str = "large-v3-turbo",
+) -> Dict[str, Any]:
+    """
+    利用可能な文字起こしエンジン（faster-whisper優先、次点でopenai-whisper）をロードする。
+    ※勝手なダウンロード禁止のため、ローカルに取得済みのモデルのみ local_files_only=True でロードする。
+    """
+    global _MODEL_INSTANCE
+    req_model_id = (model_id or "large-v3-turbo").strip()
+
+    if (
+        _MODEL_INSTANCE is not None
+        and force_device is None
+        and _MODEL_INSTANCE.get("model_id") == req_model_id
+    ):
         return _MODEL_INSTANCE
+
+    if _MODEL_INSTANCE is not None:
+        unload_transcriber_model()
 
     device = force_device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-    # 1. faster-whisper（ローカルモデル優先）
+    # 1. faster-whisper（ローカルモデルのみ・自動ダウンロード禁止）
     try:
         import ctranslate2  # type: ignore
         from faster_whisper import WhisperModel  # type: ignore
+
+        from app.model_registry import resolve_local_whisper_model
+
+        model_path, resolved_id = resolve_local_whisper_model(req_model_id)
 
         if device == "cuda":
             supported = ctranslate2.get_supported_compute_types("cuda")
@@ -95,39 +130,49 @@ def _load_transcriber_engine(force_device: Optional[str] = None) -> Dict[str, An
                 compute_type = "default"
         else:
             compute_type = "int8"
-        if EXTERNAL_LOCAL_WHISPER_DIR.exists():
-            model = WhisperModel(
-                str(EXTERNAL_LOCAL_WHISPER_DIR),
-                device=device,
-                compute_type=compute_type,
-                local_files_only=True,
-            )
-        else:
-            fw_dir = MODELS_DIR / "faster-whisper"
-            fw_dir.mkdir(parents=True, exist_ok=True)
-            model = WhisperModel(
-                "large-v3-turbo",
-                device=device,
-                compute_type=compute_type,
-                download_root=str(fw_dir),
-            )
-        _MODEL_INSTANCE = {"engine": "faster-whisper", "model": model, "device": device}
+
+        model = WhisperModel(
+            str(model_path),
+            device=device,
+            compute_type=compute_type,
+            local_files_only=True,
+        )
+        _MODEL_INSTANCE = {
+            "engine": "faster-whisper",
+            "model": model,
+            "device": device,
+            "model_id": req_model_id,
+            "resolved_model_id": resolved_id,
+            "model_path": str(model_path),
+        }
         return _MODEL_INSTANCE
+    except FileNotFoundError:
+        # 自動ダウンロードを回避するため、未取得エラーはそのまま上位へ伝える
+        raise
     except ImportError:
         pass
     except Exception as e:
         print(f"[Transcriber Warning] faster-whisperロード失敗、フォールバックを試行します: {e}")
 
-    # 2. openai-whisper フォールバック
+    # 2. openai-whisper フォールバック（ローカルファイルが存在する場合のみ）
     try:
         import whisper  # type: ignore
 
-        w_dir = MODELS_DIR / "whisper"
-        w_dir.mkdir(parents=True, exist_ok=True)
-        model_target = str(EXTERNAL_LOCAL_OPENAI_WHISPER_PT) if EXTERNAL_LOCAL_OPENAI_WHISPER_PT.exists() else "turbo"
-        model = whisper.load_model(model_target, device=device, download_root=str(w_dir))
-        _MODEL_INSTANCE = {"engine": "openai-whisper", "model": model, "device": device}
-        return _MODEL_INSTANCE
+        if EXTERNAL_LOCAL_OPENAI_WHISPER_PT.exists():
+            model = whisper.load_model(str(EXTERNAL_LOCAL_OPENAI_WHISPER_PT), device=device)
+            _MODEL_INSTANCE = {
+                "engine": "openai-whisper",
+                "model": model,
+                "device": device,
+                "model_id": req_model_id,
+                "resolved_model_id": "openai-whisper-local",
+            }
+            return _MODEL_INSTANCE
+        raise FileNotFoundError(
+            "ローカルの openai-whisper モデルも見つかりませんでした（自動ダウンロードは無効化されています）。"
+        )
+    except FileNotFoundError:
+        raise
     except Exception as e:
         raise RuntimeError(
             f"文字起こしエンジン (faster-whisper / openai-whisper) のロードに失敗しました: {e}"
@@ -216,6 +261,7 @@ def transcribe_audio(
     include_laughs: bool = False,
     prompt_preset: str = "standard",
     custom_prompt: str = "",
+    model_id: str = "large-v3-turbo",
     progress_cb: Optional[Callable[[str, int], None]] = None,
 ) -> Dict[str, Any]:
     """
@@ -228,7 +274,7 @@ def transcribe_audio(
     if not wav_path.exists():
         raise FileNotFoundError(f"文字起こし対象の音声ファイルが見つかりません: {wav_path}")
 
-    engine_info = _load_transcriber_engine()
+    engine_info = _load_transcriber_engine(model_id=model_id)
     engine_name = engine_info["engine"]
     model = engine_info["model"]
     lang_arg = None if language in ("", "auto", None) else language
@@ -320,7 +366,7 @@ def transcribe_audio(
             if engine_info.get("device") == "cpu":
                 raise
             print(f"[Transcriber Warning] faster-whisper GPU実行時エラーのためCPU(int8)へ自動切替します: {rt_err}")
-            engine_info = _load_transcriber_engine(force_device="cpu")
+            engine_info = _load_transcriber_engine(force_device="cpu", model_id=model_id)
             model = engine_info["model"]
             segments_list, info = _run_with_vad_fallback(model)
         detected_lang = getattr(info, "language", language)
@@ -348,6 +394,7 @@ def transcribe_audio(
 
     res = {
         "engine": engine_name,
+        "model_id": engine_info.get("resolved_model_id", model_id),
         "language": detected_lang,
         "segments": segments_list,
         "text": segments_to_text(segments_list, use_timestamps=use_timestamps),

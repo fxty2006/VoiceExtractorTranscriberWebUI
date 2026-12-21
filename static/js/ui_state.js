@@ -5,6 +5,8 @@
 (function (global) {
   const state = {
     sessionId: null,
+    currentProjectId: null,
+    currentProjectName: "",
     originalFilename: "",
     baseName: "sample_video",
     hasVideo: false,
@@ -19,6 +21,16 @@
     timestampText: "",
     srtText: "",
     transcriptEdited: false,
+    segments: [],
+    baseSegments: [],
+    translatedSegments: [],
+    plainJaText: "",
+    timestampJaText: "",
+    srtJaText: "",
+    srtBilingualText: "",
+    lastDetectedLang: "",
+    timingOffsetSec: 0,
+    subtitlePreviewMode: "off",
   };
 
   let toastTimer = null;
@@ -26,11 +38,50 @@
   function showToast(msg, isError = false) {
     const el = document.getElementById("toast");
     if (!el) return;
-    el.textContent = msg;
-    el.classList.toggle("error", Boolean(isError));
-    el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 3400);
+    el.textContent = "";
+    el.classList.toggle("error", Boolean(isError));
+
+    const textNode = document.createElement("div");
+    textNode.className = "toast-msg";
+    textNode.textContent = String(msg ?? "");
+    el.appendChild(textNode);
+
+    if (isError) {
+      const actions = document.createElement("div");
+      actions.className = "toast-actions";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "toast-btn";
+      copyBtn.textContent = "📋 コピー";
+      copyBtn.addEventListener("click", async () => {
+        const raw = String(msg ?? "");
+        try {
+          await navigator.clipboard.writeText(raw);
+          copyBtn.textContent = "✅ コピー済";
+        } catch (_) {
+          copyBtn.textContent = "コピー不可";
+        }
+      });
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "toast-btn toast-btn-close";
+      closeBtn.textContent = "✕ 閉じる";
+      closeBtn.addEventListener("click", () => {
+        el.classList.remove("show");
+      });
+
+      actions.appendChild(copyBtn);
+      actions.appendChild(closeBtn);
+      el.appendChild(actions);
+    }
+
+    el.classList.add("show");
+    if (!isError) {
+      toastTimer = setTimeout(() => el.classList.remove("show"), 3400);
+    }
   }
 
   function formatDuration(sec) {
@@ -38,6 +89,150 @@
     const m = String(Math.floor(total / 60)).padStart(2, "0");
     const s = String(total % 60).padStart(2, "0");
     return `${m}:${s}`;
+  }
+
+  function formatDisplayTime(seconds) {
+    const sec = Math.max(0, Number(seconds) || 0);
+    const mins = Math.floor(sec / 60);
+    const rem = sec - mins * 60;
+    const remStr = rem.toFixed(2).padStart(5, "0");
+    return `${String(mins).padStart(2, "0")}:${remStr}`;
+  }
+
+  function formatSrtTime(seconds) {
+    const msTotal = Math.max(0, Math.round((Number(seconds) || 0) * 1000));
+    const hours = Math.floor(msTotal / 3600000);
+    const remH = msTotal % 3600000;
+    const mins = Math.floor(remH / 60000);
+    const remM = remH % 60000;
+    const secs = Math.floor(remM / 1000);
+    const millis = remM % 1000;
+    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")},${String(millis).padStart(3, "0")}`;
+  }
+
+  function parseTimeToken(token) {
+    const cleaned = String(token || "").trim().replace(",", ".");
+    const parts = cleaned.split(":");
+    if (parts.length === 2) {
+      const m = Number(parts[0]);
+      const s = Number(parts[1]);
+      if (Number.isFinite(m) && Number.isFinite(s) && m >= 0 && s >= 0) {
+        return m * 60 + s;
+      }
+      return null;
+    }
+    if (parts.length === 3) {
+      const h = Number(parts[0]);
+      const m = Number(parts[1]);
+      const s = Number(parts[2]);
+      if (Number.isFinite(h) && Number.isFinite(m) && Number.isFinite(s) && h >= 0 && m >= 0 && s >= 0) {
+        return h * 3600 + m * 60 + s;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  function cloneSegments(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((s) => {
+        const start = Math.max(0, Number(s?.start) || 0);
+        const end = Math.max(start, Number(s?.end) || start);
+        const text = String(s?.text ?? "").trim();
+        return { start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000, text };
+      })
+      .filter((s) => s.text.length > 0);
+  }
+
+  function parseTranscriptText(rawText) {
+    const lines = String(rawText || "").split(/\r?\n/);
+    const re = /^\[\s*(\d{1,3}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\s*-->\s*(\d{1,3}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\s*\]\s*(.*)$/;
+    const parsed = [];
+    for (const line of lines) {
+      const m = line.trim().match(re);
+      if (!m) continue;
+      const start = parseTimeToken(m[1]);
+      const end = parseTimeToken(m[2]);
+      const text = String(m[3] || "").trim();
+      if (start === null || end === null || !text) continue;
+      const safeStart = Math.max(0, start);
+      const safeEnd = Math.max(safeStart, end);
+      parsed.push({
+        start: Math.round(safeStart * 1000) / 1000,
+        end: Math.round(safeEnd * 1000) / 1000,
+        text,
+      });
+    }
+    return parsed;
+  }
+
+  function segmentsToTimestampText(segments) {
+    return cloneSegments(segments)
+      .map((s) => `[${formatDisplayTime(s.start)} --> ${formatDisplayTime(s.end)}] ${s.text}`)
+      .join("\n");
+  }
+
+  function segmentsToPlainText(segments) {
+    return cloneSegments(segments)
+      .map((s) => s.text)
+      .join("\n");
+  }
+
+  function segmentsToSrt(segments) {
+    const list = cloneSegments(segments);
+    if (list.length === 0) return "";
+    const blocks = list.map((s, idx) => `${idx + 1}\n${formatSrtTime(s.start)} --> ${formatSrtTime(s.end)}\n${s.text}`);
+    return `${blocks.join("\n\n")}\n`;
+  }
+
+  function segmentsToBilingualSrt(origSegments, jaSegments) {
+    const origList = Array.isArray(origSegments) ? origSegments : [];
+    const jaList = Array.isArray(jaSegments) ? jaSegments : [];
+    const count = Math.max(origList.length, jaList.length);
+    const blocks = [];
+    let idx = 1;
+    for (let i = 0; i < count; i++) {
+      const orig = origList[i] || null;
+      const ja = jaList[i] || null;
+      const base = ja || orig;
+      if (!base) continue;
+      const origTxt = String(orig?.text ?? "").trim();
+      const jaTxt = String(ja?.text ?? "").trim();
+      if (!origTxt && !jaTxt) continue;
+      const lines = [origTxt, jaTxt].filter(Boolean);
+      blocks.push(`${idx}\n${formatSrtTime(base.start)} --> ${formatSrtTime(base.end)}\n${lines.join("\n")}`);
+      idx += 1;
+    }
+    return blocks.length > 0 ? `${blocks.join("\n\n")}\n` : "";
+  }
+
+  function applyTimingOffset(deltaSec, reset = false) {
+    if (!Array.isArray(state.baseSegments) || state.baseSegments.length === 0) {
+      return false;
+    }
+    const nextOffset = reset
+      ? 0
+      : Math.round(((Number(state.timingOffsetSec) || 0) + Number(deltaSec || 0)) * 1000) / 1000;
+    state.timingOffsetSec = nextOffset;
+
+    const shifted = state.baseSegments.map((s) => {
+      const start = Math.max(0, Math.round((s.start + nextOffset) * 1000) / 1000);
+      const end = Math.max(start, Math.round((s.end + nextOffset) * 1000) / 1000);
+      return { start, end, text: s.text };
+    });
+
+    state.segments = shifted;
+    state.timestampText = segmentsToTimestampText(shifted);
+    state.plainText = segmentsToPlainText(shifted);
+    state.srtText = segmentsToSrt(shifted);
+
+    const area = document.getElementById("transcriptArea");
+    const tsCheck = document.getElementById("timestampCheck");
+    if (area && (!tsCheck || tsCheck.checked)) {
+      area.value = state.timestampText;
+    }
+    return true;
   }
 
   function sanitizeFilenamePart(name) {
@@ -137,6 +332,8 @@
     const hasVideo = Boolean(state.hasVideo);
     const transcriptArea = document.getElementById("transcriptArea");
     const hasText = Boolean(transcriptArea && transcriptArea.value.trim());
+    const translatedArea = document.getElementById("translatedArea");
+    const hasJaText = Boolean(translatedArea && translatedArea.value.trim());
     const textReady = separated && (state.transcribed || hasText);
     const locked = state.busy;
 
@@ -257,16 +454,51 @@
       }
     }
 
-    // プレビュー再生系ボタンの有効化
+    // プレビュー再生系ボタンの有効化（⏮ / ▶ / ⏹）
     const playA = document.getElementById("playBtnA");
     const playB = document.getElementById("playBtnB");
     const playMix = document.getElementById("playBtnMix");
-    if (playA) playA.disabled = !separated;
-    if (playB) playB.disabled = !separated;
-    if (playMix) playMix.disabled = !separated;
+    const restartA = document.getElementById("restartBtnA");
+    const restartB = document.getElementById("restartBtnB");
+    const restartMix = document.getElementById("restartBtnMix");
+    const stopA = document.getElementById("stopBtnA");
+    const stopB = document.getElementById("stopBtnB");
+    const stopMix = document.getElementById("stopBtnMix");
+    const fsRestart = document.getElementById("fsRestartBtn");
+    const fsPlay = document.getElementById("fsPlayBtn");
+    const fsStop = document.getElementById("fsStopBtn");
+    [playA, playB, playMix, restartA, restartB, restartMix, stopA, stopB, stopMix, fsRestart, fsPlay, fsStop].forEach((btn) => {
+      if (btn) btn.disabled = !separated;
+    });
+
+    const btnFullscreen = document.getElementById("btnVideoFullscreen");
+    if (btnFullscreen) btnFullscreen.disabled = !(hasFile && hasVideo);
 
     const origPlay = document.getElementById("origPlayBtn");
-    if (origPlay) origPlay.disabled = !hasFile;
+    const origRestart = document.getElementById("origRestartBtn");
+    const origStop = document.getElementById("origStopBtn");
+    [origPlay, origRestart, origStop].forEach((btn) => {
+      if (btn) btn.disabled = !hasFile;
+    });
+
+    // 翻訳ボタン・日本語訳コピーボタン制御
+    const btnTranslate = document.getElementById("btnTranslate");
+    const btnCopyTranslated = document.getElementById("btnCopyTranslated");
+    if (btnTranslate) btnTranslate.disabled = locked || !hasText;
+    if (btnCopyTranslated) btnCopyTranslated.disabled = !hasJaText;
+
+    // 全体タイミング補正ボタンの有効化 & オフセットバッジ更新
+    const hasTimedSegments = Array.isArray(state.baseSegments) && state.baseSegments.length > 0;
+    ["btnOffsetM05", "btnOffsetM01", "btnOffsetReset", "btnOffsetP01", "btnOffsetP05"].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.disabled = locked || !hasTimedSegments;
+    });
+    const offsetBadge = document.getElementById("offsetBadge");
+    if (offsetBadge) {
+      const off = Number(state.timingOffsetSec) || 0;
+      const sign = off > 0 ? "+" : "";
+      offsetBadge.textContent = `${sign}${off.toFixed(1)}s`;
+    }
 
     updateVideoPanelVisibility();
   }
@@ -283,15 +515,20 @@
     }
     if (box) {
       box.classList.remove("clean", "info");
-      if (!tempStatus.has_any_files && !tempStatus.has_past_files) {
+      if (!tempStatus.has_any_files && !tempStatus.has_past_files && !tempStatus.has_protected_files) {
         box.classList.add("clean");
-      } else if (!tempStatus.has_past_files && tempStatus.has_any_files) {
+      } else if (!tempStatus.has_past_files && (tempStatus.has_any_files || tempStatus.has_protected_files)) {
         box.classList.add("info");
       }
     }
     if (metaEl) {
       if (tempStatus.has_past_files) {
-        metaEl.textContent = `※ 自動削除は行われません。格納先: ${tempStatus.temp_dir} （不要な過去プレビューを手動で削除してください）`;
+        const protectNote = tempStatus.has_protected_files
+          ? "（※保存済みプロジェクト参照中は保護され、削除されません）"
+          : "";
+        metaEl.textContent = `※ 自動削除は行われません。格納先: ${tempStatus.temp_dir} ${protectNote}`;
+      } else if (tempStatus.has_protected_files) {
+        metaEl.textContent = `※ 保存済みプロジェクトが参照中のプレビューは保護されています。不要になったら「💾 プロジェクト」履歴から削除できます。格納先: ${tempStatus.temp_dir}`;
       } else if (tempStatus.has_any_files) {
         metaEl.textContent = `※ 現在の作業中プレビューは保持されています。格納先: ${tempStatus.temp_dir}`;
       } else {
@@ -381,6 +618,16 @@
     state,
     showToast,
     formatDuration,
+    formatDisplayTime,
+    formatSrtTime,
+    parseTimeToken,
+    cloneSegments,
+    parseTranscriptText,
+    segmentsToTimestampText,
+    segmentsToPlainText,
+    segmentsToSrt,
+    segmentsToBilingualSrt,
+    applyTimingOffset,
     getSelectedMode,
     setBusy,
     renderHeaderStatus,

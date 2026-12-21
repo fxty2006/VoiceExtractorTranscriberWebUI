@@ -4,6 +4,7 @@
  */
 (function (global) {
   let configSaveTimer = null;
+  let defaultGgufSystemPrompt = "";
 
   const PRESET_PROMPTS = {
     laughter_emotion: "あははは、ふふふ、ははは、えー、あのー、やだもう。",
@@ -39,6 +40,19 @@
     const disableVadCheck = document.getElementById("disableVadCheck");
     const promptPresetSelect = document.getElementById("promptPresetSelect");
     const customPromptInput = document.getElementById("customPromptInput");
+    const whisperModelSelect = document.getElementById("whisperModelSelect");
+    const asrAuxModelSelect = document.getElementById("asrAuxModelSelect");
+    const asrAuxMinGapInput = document.getElementById("asrAuxMinGapInput");
+    const asrAuxTagCheck = document.getElementById("asrAuxTagCheck");
+    const translatorModelSelect = document.getElementById("translatorModelSelect");
+    const vramModeSelect = document.getElementById("vramModeSelect");
+    const autoTranslateCheck = document.getElementById("autoTranslateCheck");
+    const ggufSystemPromptInput = document.getElementById("ggufSystemPromptInput");
+    const ggufTemperatureInput = document.getElementById("ggufTemperatureInput");
+    const ggufRepeatPenaltyInput = document.getElementById("ggufRepeatPenaltyInput");
+    const ggufMaxTokensInput = document.getElementById("ggufMaxTokensInput");
+    const subtitlePreviewSelect = document.getElementById("subtitlePreviewSelect");
+    const exportBilingualCheck = document.getElementById("exportBilingualCheck");
     const sliderVolA = document.getElementById("sliderVolA");
     const valA = document.getElementById("volA");
     const sliderVolB = document.getElementById("sliderVolB");
@@ -73,6 +87,50 @@
     if (customPromptInput && cfg.custom_prompt !== undefined) {
       customPromptInput.value = cfg.custom_prompt;
     }
+    if (whisperModelSelect && cfg.whisper_model_id) {
+      whisperModelSelect.value = cfg.whisper_model_id;
+    }
+    if (asrAuxModelSelect && cfg.asr_aux_model_id) {
+      asrAuxModelSelect.value = cfg.asr_aux_model_id;
+      if (global.ModelManager && global.ModelManager.syncAsrAuxOptionState) {
+        global.ModelManager.syncAsrAuxOptionState();
+      }
+    }
+    if (asrAuxMinGapInput && cfg.asr_aux_min_gap_sec !== undefined) {
+      asrAuxMinGapInput.value = String(cfg.asr_aux_min_gap_sec);
+    }
+    if (asrAuxTagCheck && cfg.asr_aux_tag_prefix !== undefined) {
+      asrAuxTagCheck.checked = Boolean(cfg.asr_aux_tag_prefix);
+    }
+    if (translatorModelSelect && cfg.translator_model_id) {
+      translatorModelSelect.value = cfg.translator_model_id;
+    }
+    if (vramModeSelect && cfg.vram_mode) {
+      vramModeSelect.value = cfg.vram_mode;
+    }
+    if (autoTranslateCheck && cfg.auto_translate !== undefined) {
+      autoTranslateCheck.checked = Boolean(cfg.auto_translate);
+      updateAutoTranslateHighlight();
+    }
+    if (ggufSystemPromptInput && cfg.gguf_system_prompt !== undefined) {
+      ggufSystemPromptInput.value = String(cfg.gguf_system_prompt ?? "");
+    }
+    if (ggufTemperatureInput && cfg.gguf_temperature !== undefined) {
+      ggufTemperatureInput.value = String(cfg.gguf_temperature);
+    }
+    if (ggufRepeatPenaltyInput && cfg.gguf_repeat_penalty !== undefined) {
+      ggufRepeatPenaltyInput.value = String(cfg.gguf_repeat_penalty);
+    }
+    if (ggufMaxTokensInput && cfg.gguf_max_tokens !== undefined) {
+      ggufMaxTokensInput.value = String(cfg.gguf_max_tokens);
+    }
+    if (subtitlePreviewSelect && cfg.subtitle_preview_mode) {
+      subtitlePreviewSelect.value = cfg.subtitle_preview_mode;
+      global.AppState.state.subtitlePreviewMode = cfg.subtitle_preview_mode;
+    }
+    if (exportBilingualCheck && cfg.export_bilingual_srt !== undefined) {
+      exportBilingualCheck.checked = Boolean(cfg.export_bilingual_srt);
+    }
     if (cfg.process_mode) {
       const radio = document.querySelector(`input[name="processMode"][value="${cfg.process_mode}"]`);
       if (radio) radio.checked = true;
@@ -94,12 +152,35 @@
     const disableVadCheck = document.getElementById("disableVadCheck");
     const promptPresetSelect = document.getElementById("promptPresetSelect");
     const customPromptInput = document.getElementById("customPromptInput");
+    const whisperModelSelect = document.getElementById("whisperModelSelect");
+    const asrAuxModelSelect = document.getElementById("asrAuxModelSelect");
+    const asrAuxMinGapInput = document.getElementById("asrAuxMinGapInput");
+    const asrAuxTagCheck = document.getElementById("asrAuxTagCheck");
+    const translatorModelSelect = document.getElementById("translatorModelSelect");
+    const vramModeSelect = document.getElementById("vramModeSelect");
+    const autoTranslateCheck = document.getElementById("autoTranslateCheck");
+    const ggufSystemPromptInput = document.getElementById("ggufSystemPromptInput");
+    const ggufTemperatureInput = document.getElementById("ggufTemperatureInput");
+    const ggufRepeatPenaltyInput = document.getElementById("ggufRepeatPenaltyInput");
+    const ggufMaxTokensInput = document.getElementById("ggufMaxTokensInput");
+    const subtitlePreviewSelect = document.getElementById("subtitlePreviewSelect");
+    const exportBilingualCheck = document.getElementById("exportBilingualCheck");
     const sliderVolA = document.getElementById("sliderVolA");
     const sliderVolB = document.getElementById("sliderVolB");
     const mixer =
       global.AudioVideoSync && global.AudioVideoSync.getExportParams
         ? global.AudioVideoSync.getExportParams()
         : {};
+
+    const rawTemp = ggufTemperatureInput ? Number(ggufTemperatureInput.value) : 0.1;
+    const rawRep = ggufRepeatPenaltyInput ? Number(ggufRepeatPenaltyInput.value) : 1.15;
+    const rawMax = ggufMaxTokensInput ? Number(ggufMaxTokensInput.value) : 256;
+    const ggufTemp = Number.isFinite(rawTemp) ? Math.max(0, Math.min(1.5, rawTemp)) : 0.1;
+    const ggufRep = Number.isFinite(rawRep) ? Math.max(1, Math.min(2, rawRep)) : 1.15;
+    const ggufMax = Number.isFinite(rawMax) ? Math.max(32, Math.min(1024, Math.round(rawMax))) : 256;
+
+    const rawGap = asrAuxMinGapInput ? Number(asrAuxMinGapInput.value) : 0.4;
+    const asrAuxMinGap = Number.isFinite(rawGap) ? Math.max(0.15, Math.min(5.0, rawGap)) : 0.4;
 
     const presetVal = promptPresetSelect ? promptPresetSelect.value : "standard";
     return {
@@ -119,6 +200,19 @@
       include_laughs: presetVal !== "standard",
       prompt_preset: presetVal,
       custom_prompt: customPromptInput ? customPromptInput.value.trim() : "",
+      whisper_model_id: whisperModelSelect ? whisperModelSelect.value : "large-v3-turbo",
+      asr_aux_model_id: asrAuxModelSelect ? asrAuxModelSelect.value : "off",
+      asr_aux_min_gap_sec: asrAuxMinGap,
+      asr_aux_tag_prefix: asrAuxTagCheck ? Boolean(asrAuxTagCheck.checked) : true,
+      translator_model_id: translatorModelSelect ? translatorModelSelect.value : "nllb-200-600m",
+      vram_mode: vramModeSelect ? vramModeSelect.value : "auto",
+      auto_translate: autoTranslateCheck ? Boolean(autoTranslateCheck.checked) : false,
+      gguf_system_prompt: ggufSystemPromptInput ? ggufSystemPromptInput.value.trim() : "",
+      gguf_temperature: ggufTemp,
+      gguf_repeat_penalty: ggufRep,
+      gguf_max_tokens: ggufMax,
+      subtitle_preview_mode: subtitlePreviewSelect ? subtitlePreviewSelect.value : "off",
+      export_bilingual_srt: exportBilingualCheck ? Boolean(exportBilingualCheck.checked) : false,
     };
   }
 
@@ -144,10 +238,25 @@
         ? `CUDA (${health.gpu_name})`
         : "CPU Mode";
       global.AppState.state.ffmpegOk = Boolean(health.ffmpeg_available);
+      if (typeof health.default_gguf_system_prompt === "string") {
+        defaultGgufSystemPrompt = health.default_gguf_system_prompt;
+        const ggufPromptEl = document.getElementById("ggufSystemPromptInput");
+        if (ggufPromptEl && defaultGgufSystemPrompt) {
+          ggufPromptEl.placeholder = `空欄時は標準プロンプトを自動適用:\n${defaultGgufSystemPrompt}`;
+        }
+      }
       applyConfigToUi(health.config);
       global.AppState.updateTempStatus(health.temp_status);
       global.AppState.renderHeaderStatus();
       global.AppState.refreshButtons();
+      if (global.ModelManager && global.ModelManager.refreshModels) {
+        await global.ModelManager.refreshModels(
+          false,
+          health.config?.whisper_model_id || null,
+          health.config?.translator_model_id || null,
+          health.config?.asr_aux_model_id || "off"
+        );
+      }
     } catch (err) {
       global.AppState.state.gpuLabel = "接続エラー";
       global.AppState.renderHeaderStatus();
@@ -176,6 +285,8 @@
 
       const st = global.AppState.state;
       st.sessionId = res.session_id;
+      st.currentProjectId = null;
+      st.currentProjectName = "";
       st.originalFilename = res.original_filename;
       st.baseName = res.original_filename.replace(/\.[^/.]+$/, "");
       st.hasVideo = Boolean(res.has_video);
@@ -186,6 +297,20 @@
       st.timestampText = "";
       st.srtText = "";
       st.transcriptEdited = false;
+      st.segments = [];
+      st.baseSegments = [];
+      st.translatedSegments = [];
+      st.plainJaText = "";
+      st.timestampJaText = "";
+      st.srtJaText = "";
+      st.srtBilingualText = "";
+      st.lastDetectedLang = "";
+      st.timingOffsetSec = 0;
+      const transArea = document.getElementById("translatedArea");
+      if (transArea) transArea.value = "";
+      if (global.AudioVideoSync && global.AudioVideoSync.refreshSubtitle) {
+        global.AudioVideoSync.refreshSubtitle();
+      }
 
       const area = document.getElementById("transcriptArea");
       if (area) area.value = "";
@@ -350,10 +475,39 @@
     const disableVadEl = document.getElementById("disableVadCheck");
     const presetEl = document.getElementById("promptPresetSelect");
     const customPromptEl = document.getElementById("customPromptInput");
+    const whisperModelEl = document.getElementById("whisperModelSelect");
+    const vramModeEl = document.getElementById("vramModeSelect");
+    const autoTransEl = document.getElementById("autoTranslateCheck");
     const area = document.getElementById("transcriptArea");
 
+    const selectedModelEntry =
+      global.ModelManager && global.ModelManager.getSelectedWhisperModelEntry
+        ? global.ModelManager.getSelectedWhisperModelEntry()
+        : null;
+    if (selectedModelEntry && selectedModelEntry.status !== "installed") {
+      global.AppState.showToast(
+        `選択モデル「${selectedModelEntry.name}」は未取得または非対応です。自動ダウンロードは無効のため、「📖 ガイド・🔎 検索」から取得または手動配置してください。`,
+        true
+      );
+      return;
+    }
+
+    const selectedAuxEntry =
+      global.ModelManager && global.ModelManager.getSelectedAsrAuxModelEntry
+        ? global.ModelManager.getSelectedAsrAuxModelEntry()
+        : null;
+    if (selectedAuxEntry && selectedAuxEntry.status !== "installed") {
+      global.AppState.showToast(
+        `選択中の非言語音補完モデル「${selectedAuxEntry.name}」は未取得または非対応です。自動ダウンロードは無効のため、「📖 ガイド・🔎 検索」から取得するか「OFF」を選んでください。`,
+        true
+      );
+      return;
+    }
+
+    let shouldAutoTranslate = false;
     global.AppState.setBusy(true, "トラックAから文字起こしを実行中...");
     try {
+      const cfg = collectConfigValues();
       const presetVal = presetEl ? presetEl.value : "standard";
       const startRes = await apiJson("/api/transcribe/start", {
         method: "POST",
@@ -366,6 +520,11 @@
           include_laughs: presetVal !== "standard",
           prompt_preset: presetVal,
           custom_prompt: customPromptEl ? customPromptEl.value.trim() : "",
+          whisper_model_id: whisperModelEl ? whisperModelEl.value : "large-v3-turbo",
+          asr_aux_model_id: cfg.asr_aux_model_id,
+          asr_aux_min_gap_sec: cfg.asr_aux_min_gap_sec,
+          asr_aux_tag_prefix: cfg.asr_aux_tag_prefix,
+          vram_mode: vramModeEl ? vramModeEl.value : "auto",
         }),
       });
 
@@ -375,14 +534,140 @@
       st.plainText = res.plain_text || "";
       st.timestampText = res.timestamp_text || "";
       st.srtText = res.srt_text || "";
+      st.lastDetectedLang = res.language || "";
       st.transcriptEdited = false;
+      const rawSegs =
+        Array.isArray(res.segments) && res.segments.length > 0
+          ? global.AppState.cloneSegments(res.segments)
+          : global.AppState.parseTranscriptText(res.timestamp_text || "");
+      st.baseSegments = global.AppState.cloneSegments(rawSegs);
+      st.segments = global.AppState.cloneSegments(rawSegs);
+      st.timingOffsetSec = 0;
 
       if (area) {
         area.value = res.text || "";
       }
-      global.AppState.showToast(`文字起こし完了（${res.engine} / 言語: ${res.language}）`);
+      if (global.AudioVideoSync && global.AudioVideoSync.refreshSubtitle) {
+        global.AudioVideoSync.refreshSubtitle();
+      }
+      const auxNote =
+        Number(res.aux_added_count || 0) > 0
+          ? ` / 非言語音補完: +${res.aux_added_count}件`
+          : "";
+      global.AppState.showToast(`文字起こし完了（${res.engine} / 言語: ${res.language}${auxNote}）`);
+      shouldAutoTranslate = Boolean(autoTransEl && autoTransEl.checked && (area?.value || "").trim());
     } catch (err) {
       global.AppState.showToast(`文字起こしエラー: ${err.message}`, true);
+    } finally {
+      global.AppState.setBusy(false);
+    }
+
+    if (shouldAutoTranslate) {
+      await runTranslate();
+    }
+  }
+
+  function updateAutoTranslateHighlight() {
+    const chk = document.getElementById("autoTranslateCheck");
+    const box = document.getElementById("autoTranslateBox");
+    const label = document.getElementById("autoTranslateLabel");
+    if (!chk || !box || !label) return;
+    const on = Boolean(chk.checked);
+    box.classList.toggle("is-active", on);
+    label.textContent = on
+      ? "⚠ 文字起こし完了後、自動で日本語訳を実行します"
+      : "文字起こし完了後に続けて自動で日本語訳まで実行（通常は OFF 推奨）";
+  }
+
+  function collectSegmentsForTranslation() {
+    const st = global.AppState.state;
+    const area = document.getElementById("transcriptArea");
+    const raw = area ? area.value : "";
+    if (!raw.trim()) return [];
+    const parsed = global.AppState.parseTranscriptText(raw);
+    if (parsed.length > 0) {
+      return parsed;
+    }
+    const lines = raw
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    return lines.map((line, i) => {
+      const ref = Array.isArray(st.segments) && st.segments[i] ? st.segments[i] : null;
+      return {
+        start: ref ? ref.start : 0,
+        end: ref ? ref.end : 0,
+        text: line,
+      };
+    });
+  }
+
+  async function runTranslate() {
+    const st = global.AppState.state;
+    const segs = collectSegmentsForTranslation();
+    if (segs.length === 0) {
+      global.AppState.showToast("先に文字起こしを行うか、原文テキスト欄へ文章を入力してください。", true);
+      return;
+    }
+
+    const transModelEntry =
+      global.ModelManager && global.ModelManager.getSelectedTranslatorModelEntry
+        ? global.ModelManager.getSelectedTranslatorModelEntry()
+        : null;
+    if (transModelEntry && transModelEntry.status !== "installed") {
+      global.AppState.showToast(
+        `選択中の翻訳モデル「${transModelEntry.name}」は未取得または非対応です。自動ダウンロードは無効のため、「📖 ガイド・🔎 検索」から取得または手動配置してください。`,
+        true
+      );
+      return;
+    }
+
+    const langEl = document.getElementById("langSelect");
+    const tsEl = document.getElementById("timestampCheck");
+    const transModelEl = document.getElementById("translatorModelSelect");
+    const vramModeEl = document.getElementById("vramModeSelect");
+    const transArea = document.getElementById("translatedArea");
+
+    const selectedLang = langEl ? langEl.value : "ja";
+    const srcLang = selectedLang === "auto" ? (st.lastDetectedLang || "en") : selectedLang;
+
+    global.AppState.setBusy(true, "日本語翻訳を実行中...");
+    try {
+      const cfg = collectConfigValues();
+      const startRes = await apiJson("/api/translate/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: st.sessionId,
+          segments: segs,
+          source_lang: srcLang,
+          translator_model_id: transModelEl ? transModelEl.value : "nllb-200-600m",
+          vram_mode: vramModeEl ? vramModeEl.value : "auto",
+          use_timestamps: tsEl ? Boolean(tsEl.checked) : true,
+          gguf_system_prompt: cfg.gguf_system_prompt,
+          gguf_temperature: cfg.gguf_temperature,
+          gguf_repeat_penalty: cfg.gguf_repeat_penalty,
+          gguf_max_tokens: cfg.gguf_max_tokens,
+        }),
+      });
+
+      const res = await pollJob(startRes.job_id, "🌐 日本語翻訳を実行中...", "🌐");
+
+      st.translatedSegments = global.AppState.cloneSegments(res.translated_segments || []);
+      st.plainJaText = res.plain_text_ja || "";
+      st.timestampJaText = res.timestamp_text_ja || "";
+      st.srtJaText = res.srt_text_ja || "";
+      st.srtBilingualText = res.srt_text_bilingual || "";
+
+      if (transArea) {
+        transArea.value = res.text_ja || "";
+      }
+      if (global.AudioVideoSync && global.AudioVideoSync.refreshSubtitle) {
+        global.AudioVideoSync.refreshSubtitle();
+      }
+      global.AppState.showToast(`日本語翻訳完了（${res.engine} / ${res.device_used} / ${res.model_id}）`);
+    } catch (err) {
+      global.AppState.showToast(`翻訳エラー: ${err.message}`, true);
     } finally {
       global.AppState.setBusy(false);
     }
@@ -420,12 +705,21 @@
         const outputDir = document.getElementById("outputDir");
         const prefixPattern = document.getElementById("prefixPattern");
         const area = document.getElementById("transcriptArea");
+        const transArea = document.getElementById("translatedArea");
+        const biChk = document.getElementById("exportBilingualCheck");
+        const jaText = transArea ? transArea.value : "";
+        const wantBi = Boolean(biChk && biChk.checked && jaText.trim());
         payload = {
           session_id: st.sessionId,
           output_dir: outputDir ? outputDir.value.trim() : "outputs",
           filename_pattern: prefixPattern ? prefixPattern.value.trim() : "%date%\\%time%_%filename%",
           text_content: area ? area.value : "",
           srt_content: st.srtText || "",
+          text_ja_content: jaText,
+          srt_ja_content: jaText.trim() ? (st.srtJaText || "") : "",
+          srt_bilingual_content: wantBi
+            ? (st.srtBilingualText || global.AppState.segmentsToBilingualSrt(st.segments, st.translatedSegments))
+            : "",
         };
       } else {
         payload = buildExportPayload();
@@ -461,6 +755,10 @@
 
     global.AppState.setBusy(true, "全ファイルを一括書き出し中...");
     try {
+      const transArea = document.getElementById("translatedArea");
+      const biChk = document.getElementById("exportBilingualCheck");
+      const jaText = transArea ? transArea.value : "";
+      const wantBi = Boolean(biChk && biChk.checked && jaText.trim());
       const payload = {
         session_id: st.sessionId,
         output_dir: outputDir ? outputDir.value.trim() : "outputs",
@@ -473,6 +771,11 @@
         solo_b: mixer.solo_b,
         text_content: (st.transcribed && area) ? area.value : "",
         srt_content: st.transcribed ? (st.srtText || "") : "",
+        text_ja_content: jaText,
+        srt_ja_content: jaText.trim() ? (st.srtJaText || "") : "",
+        srt_bilingual_content: wantBi
+          ? (st.srtBilingualText || global.AppState.segmentsToBilingualSrt(st.segments, st.translatedSegments))
+          : "",
       };
 
       const res = await apiJson("/api/export/all", {
@@ -628,6 +931,9 @@
         if (st.transcribed && !st.transcriptEdited && transcriptArea) {
           transcriptArea.value = timestampCheck.checked ? st.timestampText : st.plainText;
         }
+        if (global.AudioVideoSync && global.AudioVideoSync.refreshSubtitle) {
+          global.AudioVideoSync.refreshSubtitle();
+        }
         scheduleConfigSave();
       });
     }
@@ -689,10 +995,158 @@
 
     if (transcriptArea) {
       transcriptArea.addEventListener("input", () => {
-        global.AppState.state.transcriptEdited = true;
+        const st = global.AppState.state;
+        st.transcriptEdited = true;
+        const parsed = global.AppState.parseTranscriptText(transcriptArea.value);
+        if (parsed.length > 0) {
+          st.baseSegments = global.AppState.cloneSegments(parsed);
+          st.segments = global.AppState.cloneSegments(parsed);
+          st.timingOffsetSec = 0;
+          st.timestampText = global.AppState.segmentsToTimestampText(parsed);
+          st.plainText = global.AppState.segmentsToPlainText(parsed);
+          st.srtText = global.AppState.segmentsToSrt(parsed);
+        }
+        if (global.AudioVideoSync && global.AudioVideoSync.refreshSubtitle) {
+          global.AudioVideoSync.refreshSubtitle();
+        }
         global.AppState.refreshButtons();
       });
     }
+
+    const subtitlePreviewSelect = document.getElementById("subtitlePreviewSelect");
+    if (subtitlePreviewSelect) {
+      subtitlePreviewSelect.addEventListener("change", () => {
+        global.AppState.state.subtitlePreviewMode = subtitlePreviewSelect.value || "off";
+        if (global.AudioVideoSync && global.AudioVideoSync.refreshSubtitle) {
+          global.AudioVideoSync.refreshSubtitle();
+        }
+        scheduleConfigSave();
+      });
+    }
+
+    const vramModeSelect = document.getElementById("vramModeSelect");
+    if (vramModeSelect) vramModeSelect.addEventListener("change", scheduleConfigSave);
+
+    const autoTranslateCheck = document.getElementById("autoTranslateCheck");
+    if (autoTranslateCheck) {
+      autoTranslateCheck.addEventListener("change", () => {
+        updateAutoTranslateHighlight();
+        scheduleConfigSave();
+      });
+    }
+
+    const exportBilingualCheck = document.getElementById("exportBilingualCheck");
+    if (exportBilingualCheck) exportBilingualCheck.addEventListener("change", scheduleConfigSave);
+
+    ["asrAuxMinGapInput", "asrAuxTagCheck"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener("input", scheduleConfigSave);
+        el.addEventListener("change", scheduleConfigSave);
+      }
+    });
+
+    [
+      "ggufSystemPromptInput",
+      "ggufTemperatureInput",
+      "ggufRepeatPenaltyInput",
+      "ggufMaxTokensInput",
+    ].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener("input", scheduleConfigSave);
+        el.addEventListener("change", scheduleConfigSave);
+      }
+    });
+
+    const btnFillDefaultGgufPrompt = document.getElementById("btnFillDefaultGgufPrompt");
+    if (btnFillDefaultGgufPrompt) {
+      btnFillDefaultGgufPrompt.addEventListener("click", () => {
+        const el = document.getElementById("ggufSystemPromptInput");
+        if (!el || !defaultGgufSystemPrompt) return;
+        el.value = defaultGgufSystemPrompt;
+        scheduleConfigSave();
+        global.AppState.showToast("標準の翻訳システムプロンプトを入力欄へ挿入しました。");
+      });
+    }
+
+    const btnResetGgufParams = document.getElementById("btnResetGgufParams");
+    if (btnResetGgufParams) {
+      btnResetGgufParams.addEventListener("click", () => {
+        const promptEl = document.getElementById("ggufSystemPromptInput");
+        const tempEl = document.getElementById("ggufTemperatureInput");
+        const repEl = document.getElementById("ggufRepeatPenaltyInput");
+        const maxEl = document.getElementById("ggufMaxTokensInput");
+        if (promptEl) promptEl.value = "";
+        if (tempEl) tempEl.value = "0.1";
+        if (repEl) repEl.value = "1.15";
+        if (maxEl) maxEl.value = "256";
+        scheduleConfigSave();
+        global.AppState.showToast("GGUF 翻訳の詳細設定を初期値に戻しました。");
+      });
+    }
+
+    const btnTranslate = document.getElementById("btnTranslate");
+    if (btnTranslate) btnTranslate.addEventListener("click", runTranslate);
+
+    const translatedArea = document.getElementById("translatedArea");
+    if (translatedArea) {
+      translatedArea.addEventListener("input", () => {
+        const st = global.AppState.state;
+        const parsed = global.AppState.parseTranscriptText(translatedArea.value);
+        if (parsed.length > 0) {
+          st.translatedSegments = global.AppState.cloneSegments(parsed);
+          st.timestampJaText = global.AppState.segmentsToTimestampText(parsed);
+          st.plainJaText = global.AppState.segmentsToPlainText(parsed);
+          st.srtJaText = global.AppState.segmentsToSrt(parsed);
+          st.srtBilingualText = global.AppState.segmentsToBilingualSrt(st.segments, st.translatedSegments);
+        } else if (!translatedArea.value.trim()) {
+          st.translatedSegments = [];
+          st.timestampJaText = "";
+          st.plainJaText = "";
+          st.srtJaText = "";
+          st.srtBilingualText = "";
+        }
+        if (global.AudioVideoSync && global.AudioVideoSync.refreshSubtitle) {
+          global.AudioVideoSync.refreshSubtitle();
+        }
+        global.AppState.refreshButtons();
+      });
+    }
+
+    const btnCopyTranslated = document.getElementById("btnCopyTranslated");
+    if (btnCopyTranslated && translatedArea) {
+      btnCopyTranslated.addEventListener("click", async () => {
+        if (!translatedArea.value.trim()) return;
+        try {
+          await navigator.clipboard.writeText(translatedArea.value);
+          global.AppState.showToast("日本語訳をクリップボードにコピーしました。");
+        } catch (_) {
+          translatedArea.select();
+          document.execCommand("copy");
+          global.AppState.showToast("日本語訳をコピーしました。");
+        }
+      });
+    }
+
+    const offsetButtons = [
+      ["btnOffsetM05", -0.5, false],
+      ["btnOffsetM01", -0.1, false],
+      ["btnOffsetReset", 0, true],
+      ["btnOffsetP01", 0.1, false],
+      ["btnOffsetP05", 0.5, false],
+    ];
+    offsetButtons.forEach(([id, delta, isReset]) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.addEventListener("click", () => {
+        if (!global.AppState.applyTimingOffset(delta, isReset)) return;
+        if (global.AudioVideoSync && global.AudioVideoSync.refreshSubtitle) {
+          global.AudioVideoSync.refreshSubtitle();
+        }
+        global.AppState.refreshButtons();
+      });
+    });
 
     document.querySelectorAll(".var-chip[data-var]").forEach((chip) => {
       chip.addEventListener("click", () => {
@@ -769,9 +1223,24 @@
     }
   }
 
+  global.AppApi = {
+    apiJson,
+    pollJob,
+    scheduleConfigSave,
+    applyConfigToUi,
+    collectConfigValues,
+    updateAutoTranslateHighlight,
+  };
+
   document.addEventListener("DOMContentLoaded", () => {
     global.AppTheme.initTheme();
     global.AudioVideoSync.bindEvents();
+    if (global.ModelManager && global.ModelManager.bindEvents) {
+      global.ModelManager.bindEvents();
+    }
+    if (global.ProjectManager && global.ProjectManager.bindEvents) {
+      global.ProjectManager.bindEvents();
+    }
     bindUiEvents();
     global.AppState.refreshButtons();
     global.AppState.updatePathPreview();

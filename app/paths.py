@@ -17,7 +17,11 @@ HF_CACHE_DIR: Path = CACHE_DIR / "huggingface"
 TEMP_WORK_DIR: Path = CACHE_DIR / "tmp"
 
 MODELS_DIR: Path = BASE_DIR / "models"
+FASTER_WHISPER_MODELS_DIR: Path = MODELS_DIR / "faster-whisper"
+ASR_AUX_MODELS_DIR: Path = MODELS_DIR / "asr_aux"
+TRANSLATOR_MODELS_DIR: Path = MODELS_DIR / "translator"
 TEMP_PREVIEW_DIR: Path = BASE_DIR / "temp_preview"
+PROJECTS_DIR: Path = BASE_DIR / "projects"
 DEFAULT_OUTPUT_DIR: Path = BASE_DIR / "outputs"
 STATIC_DIR: Path = BASE_DIR / "static"
 
@@ -43,7 +47,11 @@ def ensure_directories() -> None:
         HF_CACHE_DIR / "hub",
         TEMP_WORK_DIR,
         MODELS_DIR,
+        FASTER_WHISPER_MODELS_DIR,
+        ASR_AUX_MODELS_DIR,
+        TRANSLATOR_MODELS_DIR,
         TEMP_PREVIEW_DIR,
+        PROJECTS_DIR,
         DEFAULT_OUTPUT_DIR,
     ):
         directory.mkdir(parents=True, exist_ok=True)

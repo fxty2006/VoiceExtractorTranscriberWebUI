@@ -27,6 +27,19 @@ SYSTEM_DEFAULT_CONFIG: Dict[str, Any] = {
     "include_laughs": False,
     "prompt_preset": "standard",
     "custom_prompt": "",
+    "whisper_model_id": "large-v3-turbo",
+    "asr_aux_model_id": "off",
+    "asr_aux_min_gap_sec": 0.4,
+    "asr_aux_tag_prefix": True,
+    "translator_model_id": "nllb-200-600m",
+    "auto_translate": False,
+    "vram_mode": "auto",
+    "gguf_system_prompt": "",
+    "gguf_temperature": 0.1,
+    "gguf_repeat_penalty": 1.15,
+    "gguf_max_tokens": 256,
+    "subtitle_preview_mode": "off",
+    "export_bilingual_srt": False,
 }
 
 

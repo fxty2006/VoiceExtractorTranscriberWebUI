@@ -1,0 +1,60 @@
+{
+  "whisper": [
+    {
+      "id": "large-v3-turbo",
+      "name": "Whisper large-v3-turbo（標準・高速・バランス◎）",
+      "engine": "faster-whisper",
+      "repo_id": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      "approx_size_gb": 1.51,
+      "min_vram_gb": 4.0,
+      "description": "速度と日本語・多言語精度のバランスが良い標準モデル。"
+    },
+    {
+      "id": "large-v3",
+      "name": "Whisper large-v3（最高精度重視・VRAM 24GB 推奨）",
+      "engine": "faster-whisper",
+      "repo_id": "Systran/faster-whisper-large-v3",
+      "approx_size_gb": 2.88,
+      "min_vram_gb": 6.0,
+      "description": "non-turbo 版。精度重視（VRAM 12GB〜24GB 環境で特に快適）。"
+    },
+    {
+      "id": "medium",
+      "name": "Whisper medium（中量・省VRAM向け）",
+      "engine": "faster-whisper",
+      "repo_id": "Systran/faster-whisper-medium",
+      "approx_size_gb": 1.43,
+      "min_vram_gb": 4.0,
+      "description": "VRAM 容量に余裕がない環境向け。"
+    },
+    {
+      "id": "small",
+      "name": "Whisper small（超軽量・CPU / 低VRAM向け）",
+      "engine": "faster-whisper",
+      "repo_id": "Systran/faster-whisper-small",
+      "approx_size_gb": 0.45,
+      "min_vram_gb": 2.0,
+      "description": "最も軽量で高速だが、専門用語や口語の精度は下がる。"
+    }
+  ],
+  "asr_aux": [
+    {
+      "id": "sensevoice-small",
+      "name": "SenseVoice-Small（非言語音タグ補完・軽量・Phase 5連携）",
+      "engine": "sensevoice",
+      "repo_id": "FunAudioLLM/SenseVoiceSmall",
+      "approx_size_gb": 0.88,
+      "min_vram_gb": 2.0,
+      "description": "笑い声・ため息・叫び・感情タグの検出に強い軽量モデル（6GB でも高速）。"
+    },
+    {
+      "id": "qwen2-audio-7b-instruct",
+      "name": "Qwen2-Audio-7B-Instruct（音声LLM補完・VRAM 24GB 推奨・Phase 5連携）",
+      "engine": "audio-llm",
+      "repo_id": "Qwen/Qwen2-Audio-7B-Instruct",
+      "approx_size_gb": 15.65,
+      "min_vram_gb": 16.0,
+      "description": "音声を直接聴いて掛け声・吐息を柔軟に補完する音声LLM（.safetensors 形式）。"
+    }
+  ]
+}
